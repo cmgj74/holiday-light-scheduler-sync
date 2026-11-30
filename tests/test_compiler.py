@@ -267,6 +267,12 @@ class FestivePaletteTests(unittest.TestCase):
         recipes = [{"name": "a", "palettes": ["C9", "★ Winter Wonderland"]}]
         self.assertEqual(w.limit_festive_palettes(recipes, "christmas", False), recipes)
 
+    def test_blue_allowed_with_red_and_green(self):
+        self.assertTrue(w.has_festive_colors("C9 New"))
+
+    def test_blue_white_without_red_rejected(self):
+        self.assertFalse(w.has_festive_colors("★ Winter Wonderland"))
+
 
 class BuildLookGeometryTests(unittest.TestCase):
     def test_preserves_segment_ranges(self):

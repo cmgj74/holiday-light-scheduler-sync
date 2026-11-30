@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+
+- Festive palette rule now allows blue and other colors as long as the palette contains red+green or red+white.
+- Load ★ palette stops from the live Eaveglow library so color checks use real palette colors.
+- Fix ★ palette lookup and widen the green threshold so `C9` and similar red/green palettes qualify.
+
 ## 0.1.7
 
 - Restrict adapted Christmas palettes to red/green/white too, so blue/white palettes cannot reappear through the recipe path.

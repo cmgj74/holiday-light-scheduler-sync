@@ -317,19 +317,41 @@ STRICT_FESTIVE_IDS = {
 }
 
 
-STRICT_FESTIVE_PALETTES = (
-    "C9", "C9 New", "Candy", "Jul", "★ Peppermint", "★ North Pole",
-)
+def load_palette_stops(library: dict | None) -> None:
+    """Teach stops_for() the ★ palettes published by Eaveglow."""
+    for preset in (library or {}).get("palettes") or []:
+        name, stops = preset.get("wled"), preset.get("stops")
+        if name and stops:
+            PALETTE_STOPS.setdefault(name, stops)
+
+
+def color_kind(color: list[int]) -> str:
+    """Classify an RGB stop as red/green/white/blue/other."""
+    r, g, b = color[:3]
+    if r >= 160 and g <= 150 and b <= 120:
+        return "red"
+    if g >= 80 and r <= 150 and b <= 130:
+        return "green"
+    if r >= 190 and g >= 190 and b >= 190:
+        return "white"
+    if b >= 140 and b >= r * 1.2 and b >= g * 1.1:
+        return "blue"
+    return "other"
+
+
+def has_festive_colors(name: str) -> bool:
+    """A palette qualifies if it has red+green or red+white, blue allowed."""
+    kinds = {color_kind(c) for c in stops_for(name)}
+    return ("red" in kinds and "green" in kinds) or ("red" in kinds and "white" in kinds)
 
 
 def limit_festive_palettes(recipes: list[dict], holiday_id: str, enabled: bool) -> list[dict]:
-    """Keep adapted Christmas palettes red/green/white when the toggle is on."""
+    """Keep Christmas palettes with red+green or red+white when enabled."""
     if not enabled or holiday_id != "christmas":
         return recipes
-    allowed = set(STRICT_FESTIVE_PALETTES)
     limited = []
     for recipe in recipes:
-        kept = [p for p in recipe.get("palettes", []) if p in allowed]
+        kept = [p for p in recipe.get("palettes", []) if has_festive_colors(p)]
         if kept:
             limited.append({**recipe, "palettes": kept})
     return limited or recipes
@@ -850,7 +872,7 @@ def resolve_palette(names: list[str], name: str) -> int | None:
 def stops_for(name: str) -> list[list[int]]:
     """Approximate gradient stops for a built-in or ★ palette."""
     plain = name[2:] if name.startswith("★ ") else name
-    return PALETTE_STOPS.get(plain, [[255, 170, 90], [255, 255, 255]])
+    return PALETTE_STOPS.get(name) or PALETTE_STOPS.get(plain) or [[255, 170, 90], [255, 255, 255]]
 
 
 def blend_colors(family_colors: list[list[int]], palette_colors: list[list[int]]) -> list[list[int]]:
@@ -1263,6 +1285,7 @@ def plan_look(
     """
     options = options or {}
     on_date = on_date or date.today()
+    load_palette_stops(library)
     ha = dict((settings or {}).get("ha") or {})
     warm = bool(options.get("warm_looks", ha.get("warmLooks", False)))
     ha["warmLooks"] = warm
