@@ -8,12 +8,26 @@ Phase 5 complete: Marketplace/HACS-ready, documented and covered by a GitHub Act
 
 ## What this will do
 
-- Read `/eaveglow.json` and `/eaveglow-library.json` from the Eaveglow controller.
+- Read `/eaveglow.json` from the Eaveglow controller for layout and holiday calendar.
+- Use a bundled look library snapshot, with optional per-entry sources: bundled, controller URL, or custom URL.
 - Read live WLED state and compile/apply looks in-process (Phase 2).
 - Own the random-look schedule instead of a shell-command automation (Phase 3).
 - Optionally drive a Govee cone tree with matching scenes/colors (Phase 4).
 
 The controller serves data only. No Python is downloaded from or executed on the controller.
+
+## Look library source
+
+Each config entry has its own **Look library source**:
+
+- **auto** — default; reads the controller's Eaveglow-Web version and fetches that tag's `library.json` from GitHub when it differs from the bundled snapshot
+- **bundled** — uses `library.json` shipped with the integration
+- **controller** — fetches `/eaveglow-library.json` from the controller if you publish it
+- **url** — fetches a JSON library from a custom URL
+
+The status sensor shows `library_source`, `library_version`, `controller_version` and `library_sha` so you can confirm which snapshot is active.
+
+GitHub fetches are cached per version for the life of the config entry. If GitHub is unreachable or the tag is missing, auto mode falls back to the bundled library.
 
 ## Christmas colors
 

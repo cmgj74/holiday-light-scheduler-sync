@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add per-entry **Look library source**: auto, bundled, controller or custom URL.
+- Auto mode reads the controller's Eaveglow-Web version and fetches the matching GitHub tag's library, with bundled fallback.
+- `/eaveglow.json` remains the only required Eaveglow file.
+
 ## 0.1.14
 
 - Accept IPv4 addresses, hostnames, `*.local` names, FQDNs and pasted `http://` prefixes in the main controller and mirror host fields.

@@ -34,7 +34,7 @@ Copy `custom_components/holiday_light_sync` into HA's
 Settings → Devices & services → Add integration → **Holiday Light Sync**.
 
 Enter the Eaveglow controller address (for example `192.168.1.230`). The config
-flow checks `/eaveglow.json` and `/eaveglow-library.json` before saving.
+flow checks `/eaveglow.json` and WLED `/json` before saving.
 
 Then open the integration's **Configure** button:
 
@@ -68,4 +68,5 @@ are populated from the combined `effect_list`, including DIY scenes.
 - Re-enable the old `wled_sunset_random_look` automation.
 
 Nothing on the controller changes during cutover: it still serves only
-`/eaveglow.json` and `/eaveglow-library.json`. No Python is downloaded from it.
+`/eaveglow.json` and WLED API data. Look library comes from the user-selected
+source (bundled by default). No Python is downloaded from it.

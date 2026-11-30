@@ -21,6 +21,8 @@ from .const import (
     CONF_HOST,
     CONF_INTENSITY_MAX,
     CONF_INTENSITY_MIN,
+    CONF_LIBRARY_SOURCE,
+    CONF_LIBRARY_URL,
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
     CONF_MIRROR_PALETTES,
@@ -33,6 +35,7 @@ from .const import (
     DEFAULT_HOST,
     DEFAULT_OPTIONS,
     DOMAIN,
+    LIBRARY_SOURCES,
 )
 from .govee_bridge import available_scenes, discover_govee_entities
 from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
@@ -58,7 +61,7 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             async with aiohttp.ClientSession() as session:
                 try:
                     await _get_json(session, f"http://{host}/eaveglow.json")
-                    await _get_json(session, f"http://{host}/eaveglow-library.json")
+                    await _get_json(session, f"http://{host}/json")
                 except Exception:  # noqa: BLE001 - validate any controller failure
                     errors["base"] = "cannot_connect"
                 else:
@@ -81,7 +84,7 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             async with aiohttp.ClientSession() as session:
                 try:
                     await _get_json(session, f"http://{host}/eaveglow.json")
-                    await _get_json(session, f"http://{host}/eaveglow-library.json")
+                    await _get_json(session, f"http://{host}/json")
                 except Exception:  # noqa: BLE001 - validate any controller failure
                     errors["base"] = "cannot_connect"
                 else:
@@ -141,6 +144,8 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             ): str,
             vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
             vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
+            vol.Required(CONF_LIBRARY_SOURCE, default=current[CONF_LIBRARY_SOURCE]): vol.In(LIBRARY_SOURCES),
+            vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
         }
 
         effects = await self.hass.async_add_executor_job(available_scenes, self.hass, choices)

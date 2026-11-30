@@ -188,17 +188,15 @@ CHRISTMAS_RECIPES = [
 ]
 
 def fetch_library() -> dict | None:
-    """Live look library published by Eaveglow on the controller."""
+    """Bundled look library shipped with the integration."""
+    try:  # package import in HA
+        from .library import load_bundled_library
+    except ImportError:  # standalone CLI
+        from library import load_bundled_library
     try:
-        data = get_json("/eaveglow-library.json")
-    except (urllib.error.URLError, OSError, ValueError):
+        return load_bundled_library()
+    except (OSError, ValueError):
         return None
-    if not isinstance(data, dict) or not data.get("looks"):
-        return None
-    for preset in data.get("palettes") or []:
-        if preset.get("wled") and preset.get("stops"):
-            PALETTE_STOPS.setdefault(preset["wled"], preset["stops"])
-    return data
 
 
 def holiday_entries(look: dict) -> dict:
@@ -1152,6 +1150,7 @@ def main() -> int:
         return 2
     christmas = args.force_christmas
     library = fetch_library()
+    load_palette_stops(library)
     settings = load_settings()
     holidays = holidays_from_library(library, settings)
     hidden = set((settings or {}).get("hiddenLooks") or [])
