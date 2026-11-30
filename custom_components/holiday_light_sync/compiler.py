@@ -559,6 +559,7 @@ def compile_look(
     """Live Python port of Eaveglow's compileLook, for exact-look mode."""
     layers = look.get("layers") or []
     zones = sorted(segments, key=lambda s: s.get("start", 0))
+    zone_name = {(z.get("start"), z.get("stop")): z.get("n", "") for z in zones}
     runs: list[dict] = []
     cursor = 0
     for index, zone in enumerate(zones):
@@ -626,7 +627,8 @@ def compile_look(
                     "grp": spacing.get("lit", 1), "spc": spacing.get("skip", 0), "on": True,
                     "bri": 255, "col": resolve_colors(lyr), "fx": fx,
                     "sx": lyr.get("speed", 128), "ix": lyr.get("intensity", 128),
-                    "pal": resolve_pal(lyr, fx), "rev": run["reverse"]})
+                    "pal": resolve_pal(lyr, fx), "rev": run["reverse"],
+                    "n": zone_name.get((run["start"], run["stop"]), "")})
     for overlay in overlays:
         for run in runs:
             if run["layer"] is None:
@@ -639,7 +641,8 @@ def compile_look(
                         "spc": every * (base.get("lit", 1) + base.get("skip", 0)) - base.get("lit", 1),
                         "on": True, "bri": 255, "col": resolve_colors(overlay), "fx": fx,
                         "sx": overlay.get("speed", 128), "ix": overlay.get("intensity", 128),
-                        "pal": resolve_pal(overlay, fx), "rev": run["reverse"]})
+                        "pal": resolve_pal(overlay, fx), "rev": run["reverse"],
+                        "n": zone_name.get((run["start"], run["stop"]), "")})
     # WLED keeps segments we don't send — explicitly clear the leftovers.
     for i in range(len(out), len(segments)):
         out.append({"id": i, "stop": 0})
@@ -1032,6 +1035,7 @@ def build_look(state: dict, effects: list[str], palettes: list[str], rng: random
         update = {
             "id": seg_id,
             "on": True,
+            "n": seg.get("n") or "",
             "fx": assigned.get(seg_id, 0),
             "sx": max(16, min(250, speed + rng.randint(-10, 10))),
             "ix": max(16, min(250, intensity + rng.randint(-10, 10))),
@@ -1308,6 +1312,14 @@ def plan_look(
     snapshot = ensure_saved_layout(effective, snapshot or {}, dry_run=True)
     state = snapshot["state"]
     segments = state.get("seg", [])
+    # Carry Eaveglow's zone names onto the working segments so the compiled
+    # payload names each segment instead of WLED's "Segment N" default.
+    saved = saved_layout_segments(effective)
+    name_by_id = {s.get("id"): s.get("n") for s in saved if s.get("n")}
+    for seg in segments:
+        sid = seg.get("id")
+        if sid in name_by_id and not seg.get("n"):
+            seg["n"] = name_by_id[sid]
     total = max((s.get("stop", 0) for s in segments), default=0)
     max_segments = ((snapshot.get("info") or {}).get("leds") or {}).get(
         "maxseg", 32
