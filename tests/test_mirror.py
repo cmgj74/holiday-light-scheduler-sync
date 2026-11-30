@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "custom_components" / "holiday_light_sync"))
+COMPONENT = ROOT / "custom_components" / "holiday_light_sync"
 
-import mirror as m  # noqa: E402
+
+def _load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# mirror.py falls back to `from compiler import ...` outside HA, so register it
+# under that name before loading the mirror module.
+w = _load_module("compiler", COMPONENT / "compiler.py")
+m = _load_module("mirror", COMPONENT / "mirror.py")
 
 
 class NormaliseHostsTests(unittest.TestCase):
