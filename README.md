@@ -62,8 +62,7 @@ python3 scripts/sync_wled_palettes.py --source 192.168.1.230 \
 
 In the integration options, enable **Auto-discover Govee light entities** to include
 all `light.*` entities registered by any Govee integration. Additional lights can
-also be selected under **Additional Govee lights**; the legacy single-entity setting
-is migrated automatically.
+also be selected under **Additional Govee lights**.
 
 Reopen the options form after setting/changing Govee entities — the scene dropdowns
 are populated from the combined `effect_list` of those entities, including DIY
