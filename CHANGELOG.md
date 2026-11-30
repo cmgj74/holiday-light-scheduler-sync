@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14
+
+- Accept IPv4 addresses, hostnames, `*.local` names, FQDNs and pasted `http://` prefixes in the main controller and mirror host fields.
+
 ## 0.1.13
 
 - Add a **Reconfigure** flow so the main Eaveglow/WLED controller host can be changed from the Home Assistant UI without removing the integration.

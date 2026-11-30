@@ -53,7 +53,8 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            host = str(user_input[CONF_HOST]).strip().rstrip("/")
+            cleaned = normalise_hosts(user_input[CONF_HOST])
+            host = cleaned[0] if cleaned else ""
             async with aiohttp.ClientSession() as session:
                 try:
                     await _get_json(session, f"http://{host}/eaveglow.json")
@@ -75,7 +76,8 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            host = str(user_input[CONF_HOST]).strip().rstrip("/")
+            cleaned = normalise_hosts(user_input[CONF_HOST])
+            host = cleaned[0] if cleaned else ""
             async with aiohttp.ClientSession() as session:
                 try:
                     await _get_json(session, f"http://{host}/eaveglow.json")
