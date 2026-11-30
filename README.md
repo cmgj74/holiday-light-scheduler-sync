@@ -10,11 +10,21 @@ Current release: **v0.2.0**. Marketplace/HACS-ready, documented and covered by a
 
 - Read `/eaveglow.json` from the Eaveglow controller for layout and holiday calendar.
 - Use the bundled look library snapshot by default in **auto** mode, which reads the controller's Eaveglow-Web version and fetches the matching GitHub tag's library when needed. Per-entry sources also allow bundled, controller-published or custom-URL libraries.
-- Read live WLED state and compile/apply looks in-process (Phase 2).
-- Own the random-look schedule instead of a shell-command automation (Phase 3).
-- Optionally drive a Govee cone tree with matching scenes/colors (Phase 4).
+- Compile and apply looks in-process from live WLED state and Eaveglow data.
+- Include the built-in scheduler: a look at sunset, then random rotations until a cutoff — no external automation needed.
+- Optionally drive a Govee cone tree with matching scenes/colors.
 
 The controller serves data only. No Python is downloaded from or executed on the controller.
+
+## Scheduling
+
+Holiday Light Sync is the look changer as well as the library/scene sync. With
+**Scheduler enabled** (on by default), it applies a look at sunset, then picks a
+new random look every **5–10 minutes** by default until the cutoff (23:00 by
+default), leaving the WLED off timer in control after that. The interval, cutoff,
+mode and their ranges are editable in the integration options. **Apply look now**
+and **Apply look (dry run)** remain available manually at any time, including
+after cutoff.
 
 ## Look library source
 
