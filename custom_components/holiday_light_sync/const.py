@@ -16,8 +16,10 @@ CONF_INTENSITY_MIN = "intensity_min"
 CONF_INTENSITY_MAX = "intensity_max"
 CONF_WARM_LOOKS = "warm_looks"
 CONF_GOVEE_ENTITY = "govee_entity"
+CONF_ENABLED = "enabled"
 
 DEFAULT_OPTIONS = {
+    CONF_ENABLED: True,
     CONF_MIN_MINUTES: 5,
     CONF_MAX_MINUTES: 10,
     CONF_CUTOFF_HOUR: 23,
@@ -31,4 +33,4 @@ DEFAULT_OPTIONS = {
     CONF_GOVEE_ENTITY: "",
 }
 
-PLATFORMS = ["button", "sensor"]
+PLATFORMS = ["button", "number", "select", "sensor", "switch"]

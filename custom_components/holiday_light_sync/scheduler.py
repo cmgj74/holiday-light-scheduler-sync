@@ -1,0 +1,129 @@
+"""In-process look scheduler for Holiday Light Sync."""
+
+from __future__ import annotations
+
+import logging
+import random
+from datetime import datetime, time
+from typing import Any
+
+import aiohttp
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
+from homeassistant.helpers.sun import get_astral_event_date
+from homeassistant.util import dt as dt_util
+
+from .compiler import plan_look
+from .const import (
+    CONF_CUTOFF_HOUR,
+    CONF_CUTOFF_MINUTE,
+    CONF_ENABLED,
+    CONF_MAX_MINUTES,
+    CONF_MIN_MINUTES,
+    DEFAULT_OPTIONS,
+    DOMAIN,
+)
+from .coordinator import HolidayLightCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class HolidayLightScheduler:
+    """Apply looks at sunset and on a random interval until cutoff."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, coordinator: HolidayLightCoordinator) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.coordinator = coordinator
+        self.last_result: dict[str, Any] | None = None
+        self._unsub: CALLBACK_TYPE | None = None
+
+    def async_start(self) -> None:
+        if not self._options()[CONF_ENABLED]:
+            return
+        self._schedule_sunset()
+
+    def async_stop(self) -> None:
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+
+    def async_restart(self) -> None:
+        self.async_stop()
+        self.async_start()
+
+    def _options(self) -> dict[str, Any]:
+        return {**DEFAULT_OPTIONS, **self.entry.options}
+
+    def _schedule_sunset(self) -> None:
+        sunset = get_astral_event_date(self.hass, "sunset", dt_util.now().date())
+        if sunset is None:
+            _LOGGER.warning("No sunset available; retrying in one hour")
+            self._unsub = async_call_later(self.hass, 3600, self._sunset_arrived)
+            return
+        _LOGGER.debug("Next look scheduled at sunset %s", sunset)
+        self._unsub = async_track_point_in_utc_time(self.hass, self._sunset_arrived, sunset)
+
+    async def _sunset_arrived(self, _now: datetime) -> None:
+        await self._apply()
+        self._schedule_next()
+
+    async def _interval_arrived(self, _now: datetime) -> None:
+        await self._apply()
+        self._schedule_next()
+
+    def _schedule_next(self) -> None:
+        options = self._options()
+        if not options[CONF_ENABLED]:
+            return
+        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
+        now = dt_util.now()
+        if now.time() >= cutoff:
+            self._schedule_sunset()
+            return
+        low = max(1, int(options[CONF_MIN_MINUTES]))
+        high = max(low, int(options[CONF_MAX_MINUTES]))
+        delay = random.randint(low, high)
+        _LOGGER.debug("Next look in %s minutes", delay)
+        self._unsub = async_call_later(self.hass, delay * 60, self._interval_arrived)
+
+    async def async_apply_now(self) -> dict[str, Any]:
+        result = await self._apply()
+        self._schedule_next()
+        return result
+
+    async def _apply(self) -> dict[str, Any]:
+        await self.coordinator.async_request_refresh()
+        data = self.coordinator.data or {}
+        result = plan_look(
+            data.get("settings", {}),
+            data.get("library", {}),
+            data.get("snapshot", {}),
+            data.get("effects", []),
+            data.get("palettes", []),
+            data.get("fxdata", []),
+            options=self._options(),
+            custom_palette_ids=data.get("custom_palette_ids", {}),
+        )
+        self.last_result = result
+        session = async_get_clientsession(self.hass)
+        url = f"http://{self.coordinator.host}/json/state"
+        async with session.post(
+            url,
+            json=result["payload"],
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as response:
+            response.raise_for_status()
+        self.hass.bus.async_fire(
+            f"{DOMAIN}_look_applied",
+            {
+                "summary": result["summary"],
+                "mode": result["mode"],
+                "season": result["season"],
+                "host": self.coordinator.host,
+            },
+        )
+        _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
+        return result

@@ -33,6 +33,8 @@ class HolidayLightCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=60),
         )
         self.host = host
+        self._custom_scanned = False
+        self.custom_palette_ids: dict[str, int] = {}
 
     async def _async_update_data(self) -> dict[str, Any]:
         session = async_get_clientsession(self.hass)
@@ -40,7 +42,34 @@ class HolidayLightCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             settings = await _get_json(session, f"{base}/eaveglow.json")
             library = await _get_json(session, f"{base}/eaveglow-library.json")
-            state = await _get_json(session, f"{base}/json/state")
+            snapshot = await _get_json(session, f"{base}/json")
+            effects = await _get_json(session, f"{base}/json/effects")
+            palettes = await _get_json(session, f"{base}/json/palettes")
         except Exception as err:
             raise UpdateFailed(f"Error fetching controller data: {err}") from err
-        return {"settings": settings, "library": library, "state": state}
+        try:
+            fxdata = await _get_json(session, f"{base}/json/fxdata")
+        except Exception:
+            fxdata = []
+
+        if not self._custom_scanned:
+            for slot in range(24):
+                try:
+                    preset = await _get_json(session, f"{base}/palette{slot}.json")
+                except Exception:
+                    continue
+                name = preset.get("n")
+                if isinstance(name, str) and name:
+                    self.custom_palette_ids[name] = 200 - slot
+            self._custom_scanned = True
+
+        return {
+            "settings": settings,
+            "library": library,
+            "snapshot": snapshot,
+            "state": snapshot.get("state", {}),
+            "effects": effects if isinstance(effects, list) else [],
+            "palettes": palettes if isinstance(palettes, list) else [],
+            "fxdata": fxdata if isinstance(fxdata, list) else [],
+            "custom_palette_ids": self.custom_palette_ids,
+        }

@@ -1204,5 +1204,111 @@ def main() -> int:
     return 0
 
 
+def plan_look(
+    settings: dict,
+    library: dict | None,
+    snapshot: dict,
+    effects: list[str],
+    palettes: list[str],
+    fxdata: list[str],
+    *,
+    on_date: date | None = None,
+    options: dict | None = None,
+    custom_palette_ids: dict[str, int] | None = None,
+) -> dict:
+    """Choose a look and return a WLED payload without doing any I/O.
+
+    Mirrors the selection logic in main() but takes already-fetched data, so
+    the HA integration can call it from its coordinator.
+    """
+    options = options or {}
+    on_date = on_date or date.today()
+    ha = dict((settings or {}).get("ha") or {})
+    warm = bool(options.get("warm_looks", ha.get("warmLooks", False)))
+    ha["warmLooks"] = warm
+    effective = {**(settings or {}), "ha": ha}
+
+    global CUSTOM_PALETTE_IDS
+    if custom_palette_ids is not None:
+        CUSTOM_PALETTE_IDS = dict(custom_palette_ids)
+
+    holidays = holidays_from_library(library, effective)
+    holiday = active_holiday(on_date, holidays, effective)
+    hidden = set((settings or {}).get("hiddenLooks") or [])
+    entries = usable_looks(holiday, hidden)
+
+    snapshot = ensure_saved_layout(effective, snapshot or {}, dry_run=True)
+    state = snapshot["state"]
+    segments = state.get("seg", [])
+    total = max((s.get("stop", 0) for s in segments), default=0)
+    max_segments = ((snapshot.get("info") or {}).get("leds") or {}).get(
+        "maxseg", 32
+    )
+    current = signature(segments)
+    brightness, transition = playback_settings(state, effective)
+    rng = random.Random()
+
+    exact = [e for e in entries if (e.get("look") or {}).get("layers")]
+    chosen_mode = options.get("mode", "random")
+    mode = "adapt"
+    if exact:
+        if chosen_mode == "exact":
+            mode = "exact"
+        elif chosen_mode == "adapted":
+            mode = "adapt"
+        else:
+            mode = rng.choice(("exact", "adapt"))
+
+    if mode == "exact":
+        def compile_entry(entry: dict) -> dict:
+            return compile_look(
+                entry["look"], segments, effects, palettes, fxdata,
+                max_segments, total, brightness, transition,
+            )
+
+        entry = rng.choice(exact)
+        payload = compile_entry(entry)
+        for _ in range(12):
+            attempt = rng.choice(exact)
+            candidate = compile_entry(attempt)
+            if signature(candidate["seg"]) != current:
+                entry, payload = attempt, candidate
+                break
+        summary = f"exact={entry['name']} (Eaveglow look)"
+    else:
+        pal_list = palettes or []
+        installed = set(pal_list) | set(CUSTOM_PALETTE_IDS)
+        recipes = [
+            recipe_from_look(e, installed, holiday["id"] if holiday else "")
+            for e in entries if e.get("effect")
+        ] if entries else None
+        speed_min = int(options.get("speed_min", ha.get("speedMin", 75)))
+        speed_max = int(options.get("speed_max", ha.get("speedMax", 110)))
+        intensity_min = int(options.get("intensity_min", ha.get("intensityMin", 120)))
+        intensity_max = int(options.get("intensity_max", ha.get("intensityMax", 160)))
+        speed_range = (max(1, speed_min), max(speed_min, speed_max))
+        intensity_range = (max(1, intensity_min), max(intensity_min, intensity_max))
+        updates, summary = build_look(
+            state, effects or [], pal_list, rng, bool(entries), recipes,
+            speed_range, intensity_range,
+        )
+        for _ in range(12):
+            if signature(updates) != current:
+                break
+            updates, summary = build_look(
+                state, effects or [], pal_list, rng, bool(entries), recipes,
+                speed_range, intensity_range,
+            )
+        payload = {"on": True, "bri": brightness, "transition": transition, "seg": updates}
+
+    return {
+        "season": holiday["id"] if holiday else "normal",
+        "mode": mode,
+        "summary": summary,
+        "payload": payload,
+        "snapshot": snapshot,
+    }
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

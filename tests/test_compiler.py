@@ -236,5 +236,26 @@ class AdaptedModeTests(unittest.TestCase):
         self.assertEqual(w.playback_settings({}, None), (128, 7))
 
 
+class PlanLookTests(unittest.TestCase):
+    def test_plan_look_returns_payload_without_io(self):
+        snapshot = {"state": {"on": True, "bri": 128, "seg": GOLDEN["segments"]}, "info": {}}
+        result = w.plan_look(
+            {"autopilot": {"enabled": False}},
+            RAW_LIBRARY,
+            snapshot,
+            GOLDEN["effects"],
+            GOLDEN["palettes"],
+            GOLDEN["fxdata"],
+            on_date=date(2026, 11, 29),
+            options={"mode": "adapted", "speed_min": 200, "speed_max": 200,
+                     "intensity_min": 222, "intensity_max": 222},
+        )
+        self.assertEqual(result["season"], "normal")
+        self.assertEqual(result["mode"], "adapt")
+        self.assertTrue(result["summary"])
+        self.assertTrue(result["payload"]["seg"])
+        self.assertEqual(result["payload"]["on"], True)
+
+
 if __name__ == "__main__":
     unittest.main()

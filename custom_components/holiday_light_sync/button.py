@@ -8,36 +8,62 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .compiler import plan_look
+from .const import DEFAULT_OPTIONS, DOMAIN
 from .coordinator import HolidayLightCoordinator
+from .scheduler import HolidayLightScheduler
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    coordinator: HolidayLightCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([HolidayLightDryRunButton(coordinator, entry.entry_id)])
+    runtime = hass.data[DOMAIN][entry.entry_id]
+    coordinator: HolidayLightCoordinator = runtime["coordinator"]
+    scheduler: HolidayLightScheduler = runtime["scheduler"]
+    async_add_entities([
+        HolidayLightApplyButton(coordinator, scheduler, entry.entry_id),
+        HolidayLightDryRunButton(coordinator, scheduler, entry.entry_id),
+    ])
+
+
+class HolidayLightApplyButton(CoordinatorEntity[HolidayLightCoordinator], ButtonEntity):
+    """Apply one look now."""
+
+    _attr_name = "Apply look now"
+
+    def __init__(self, coordinator, scheduler, entry_id) -> None:
+        super().__init__(coordinator)
+        self._scheduler = scheduler
+        self._attr_unique_id = f"{entry_id}_apply_now"
+
+    async def async_press(self) -> None:
+        await self._scheduler.async_apply_now()
 
 
 class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], ButtonEntity):
-    """Dry-run button: report what the integration would apply."""
+    """Report what would be applied, without posting to WLED."""
 
     _attr_name = "Apply look (dry run)"
 
-    def __init__(self, coordinator: HolidayLightCoordinator, entry_id: str) -> None:
+    def __init__(self, coordinator, scheduler, entry_id) -> None:
         super().__init__(coordinator)
+        self._scheduler = scheduler
         self._attr_unique_id = f"{entry_id}_apply_dry_run"
 
     async def async_press(self) -> None:
         await self.coordinator.async_request_refresh()
         data = self.coordinator.data or {}
-        library = data.get("library", {})
-        settings = data.get("settings", {})
-        ha = settings.get("ha", {})
-        looks = library.get("looks", [])
-        holidays = library.get("holidays", [])
+        result = plan_look(
+            data.get("settings", {}),
+            data.get("library", {}),
+            data.get("snapshot", {}),
+            data.get("effects", []),
+            data.get("palettes", []),
+            data.get("fxdata", []),
+            options={**DEFAULT_OPTIONS, **self._scheduler.entry.options},
+            custom_palette_ids=data.get("custom_palette_ids", {}),
+        )
         message = (
-            f"Dry run for {self.coordinator.host}: {len(looks)} looks, {len(holidays)} holidays. "
-            f"Mode {ha.get('mode', 'random')}, delay {ha.get('minMinutes', 20)}-{ha.get('maxMinutes', 40)} min. "
-            f"Active look: {settings.get('activeLookId', 'none')}."
+            f"Dry run for {self.coordinator.host}: {result['summary']} "
+            f"[{result['mode']}], season {result['season']}."
         )
         self.hass.components.persistent_notification.async_create(
             message,

@@ -15,6 +15,7 @@
       "init": {
         "title": "Holiday Light Sync options",
         "data": {
+          "enabled": "Enable the built-in scheduler",
           "min_minutes": "Minimum minutes between looks",
           "max_minutes": "Maximum minutes between looks",
           "cutoff_hour": "Cutoff hour",

@@ -13,6 +13,7 @@ from homeassistant.data_entry_flow import FlowResult
 from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
+    CONF_ENABLED,
     CONF_GOVEE_ENTITY,
     CONF_HOST,
     CONF_INTENSITY_MAX,
@@ -80,6 +81,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         number = lambda key, lo, hi: vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
         schema = vol.Schema(
             {
+                vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
                 vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
                 vol.Required(CONF_MAX_MINUTES, default=current[CONF_MAX_MINUTES]): number(CONF_MAX_MINUTES, 1, 240),
                 vol.Required(CONF_CUTOFF_HOUR, default=current[CONF_CUTOFF_HOUR]): number(CONF_CUTOFF_HOUR, 0, 23),
