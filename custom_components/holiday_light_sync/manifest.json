@@ -2,11 +2,11 @@
   "domain": "holiday_light_sync",
   "name": "Holiday Light Scheduler & Sync",
   "config_flow": true,
-  "documentation": "https://github.com/cmgj74/holiday-light-sync",
-  "issue_tracker": "https://github.com/cmgj74/holiday-light-sync/issues",
+  "documentation": "https://github.com/cmgj74/holiday-light-scheduler-sync",
+  "issue_tracker": "https://github.com/cmgj74/holiday-light-scheduler-sync/issues",
   "requirements": [],
   "dependencies": [],
   "homeassistant": "2026.11.0",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "iot_class": "local_polling"
 }

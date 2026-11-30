@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Rename the integration display name to **Holiday Light Scheduler & Sync** so the built-in scheduler is discoverable. The internal domain, folder and entity IDs remain `holiday_light_sync`.
+
 ## 0.2.0
 
 - Add per-entry **Look library source**: auto, bundled, controller or custom URL.

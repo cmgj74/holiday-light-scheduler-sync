@@ -93,7 +93,7 @@ Standalone HACS cannot be installed on these versions.
 
 1. **Settings → Marketplace** (accept the one-time risk notice if shown)
 2. Upper-right → **Add from link**
-3. Under **GitHub link**, enter `https://github.com/cmgj74/holiday-light-sync`
+3. Under **GitHub link**, enter `https://github.com/cmgj74/holiday-light-scheduler-sync`
 4. Select **Add** — connect a GitHub account if prompted
 5. Find **Holiday Light Scheduler & Sync** and select **Install**
 6. The setup flow should open directly; restart HA only if it asks
@@ -101,7 +101,7 @@ Standalone HACS cannot be installed on these versions.
 ### Home Assistant 2026.10 or older (HACS)
 
 1. HACS → Integrations → ⋮ → Custom repositories
-2. Add `https://github.com/cmgj74/holiday-light-sync` as **Integration**
+2. Add `https://github.com/cmgj74/holiday-light-scheduler-sync` as **Integration**
 3. Install **Holiday Light Scheduler & Sync**
 4. Restart Home Assistant
 
