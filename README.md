@@ -26,10 +26,11 @@ Reopen the options form after setting/changing Govee entities — the scene drop
 are populated from the combined `effect_list` of those entities, including DIY
 scenes created in the Govee app.
 
-Choose a scene per season (Christmas, Halloween, etc.), or leave **normal** as a
-fallback. When a look is applied, the integration calls `light.turn_on` with the
-matching `effect` on every selected/discovered light. No Govee lights configured or
-discovered means the bridge is off.
+Choose one or more scenes per season (Christmas, Halloween, etc.), or leave
+**normal** as a fallback. HA rotates through the selected scenes in order on
+each look application. When a look is applied, the integration calls
+`light.turn_on` with the next `effect` on every selected/discovered light.
+No Govee lights configured or discovered means the bridge is off.
 
 ## Install
 

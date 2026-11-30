@@ -38,6 +38,24 @@ class SceneForSeasonTests(unittest.TestCase):
         options = {"govee_entities": ["light.a", "", "light.a"], "govee_entity": ""}
         self.assertEqual(g.normalise_entities(options), ["light.a"])
 
+    def test_scenes_for_season_multiple(self):
+        options = {
+            "govee_scene_christmas": ["Classic Christmas", "Candy Cane", "DIY: Grinch"],
+            "govee_scene_normal": ["Carnival"],
+        }
+        self.assertEqual(
+            g.scenes_for_season(options, "christmas"),
+            ["Classic Christmas", "Candy Cane", "DIY: Grinch"],
+        )
+
+    def test_scenes_for_season_migrates_legacy_string(self):
+        options = {"govee_scene_normal": "Carnival"}
+        self.assertEqual(g.scenes_for_season(options, "normal"), ["Carnival"])
+
+    def test_scenes_for_season_falls_back_to_normal(self):
+        options = {"govee_scene_normal": ["Carnival"]}
+        self.assertEqual(g.scenes_for_season(options, "halloween"), ["Carnival"])
+
 
 if __name__ == "__main__":
     unittest.main()

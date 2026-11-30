@@ -30,7 +30,7 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
-from .govee_bridge import discover_govee_entities
+from .govee_bridge import available_scenes, discover_govee_entities
 from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
 
 
@@ -101,15 +101,12 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): entity_schema,
         }
 
-        effects: list[str] = []
-        for entity_id in choices:
-            state = self.hass.states.get(entity_id)
-            if state:
-                for effect in state.attributes.get("effect_list") or []:
-                    if effect not in effects:
-                        effects.append(str(effect))
-        scene_schema = vol.In([""] + effects) if effects else str
+        effects = available_scenes(self.hass, choices)
+        scene_schema = cv.multi_select(effects) if effects else [str]
         for season in SEASONS:
             key = f"{SCENE_PREFIX}{season}"
-            fields[vol.Optional(key, default=current.get(key, ""))] = scene_schema
+            value = current.get(key, [])
+            if isinstance(value, str):
+                value = [value] if value.strip() else []
+            fields[vol.Optional(key, default=value)] = scene_schema
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

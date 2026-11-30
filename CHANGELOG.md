@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Per-season Govee scene fields are now multi-select; HA rotates through the chosen scenes on each look application.
+- Options form also reads saved `govee_connect` scenes so dropdowns populate before HA finishes exposing the entity's effect list.
+
 ## 0.1.2
 
 - Support multiple Govee lights and auto-discovery of Govee light entities already registered in HA.

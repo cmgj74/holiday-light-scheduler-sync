@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import glob
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import CONF_GOVEE_AUTO, DEFAULT_OPTIONS
-from .govee_scenes import normalise_entities, scene_for_season
+from .govee_scenes import normalise_entities, scenes_for_season
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,6 +27,43 @@ def discover_govee_entities(hass: HomeAssistant) -> list[str]:
         for entity in registry.entities.values()
         if entity.domain == "light" and "govee" in (entity.platform or "").lower()
     )
+
+
+def available_scenes(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
+    """Collect scene names from entity state and saved govee_connect data."""
+    effects: set[str] = set()
+    entity_reg = er.async_get(hass)
+    device_reg = dr.async_get(hass)
+
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        if state:
+            effects.update(str(e) for e in (state.attributes.get("effect_list") or []))
+
+        entity_entry = entity_reg.async_get(entity_id)
+        device_entry = device_reg.async_get(entity_entry.device_id) if entity_entry and entity_entry.device_id else None
+        govee_ids = (
+            {identifier for domain, identifier in device_entry.identifiers if domain == "govee_connect"}
+            if device_entry
+            else set()
+        )
+        if not govee_ids:
+            continue
+
+        for path in glob.glob(hass.config.path(".storage", "govee_connect.*")):
+            try:
+                data = json.loads(Path(path).read_text()).get("data", {})
+            except (OSError, ValueError):
+                continue
+            scenes = data.get("scenes", {})
+            for govee_id in govee_ids:
+                lists = scenes.get(govee_id) or {}
+                for kind in ("scene", "diy"):
+                    for entry in lists.get(kind) or []:
+                        if entry and entry[0]:
+                            name = str(entry[0])
+                            effects.add(f"DIY: {name}" if kind == "diy" else name)
+    return sorted(effects)
 
 
 def target_entities(hass: HomeAssistant, options: dict[str, Any]) -> list[str]:
@@ -41,6 +82,7 @@ class GoveeBridge:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
+        self._rotation: dict[str, int] = {}
 
     async def async_handle_event(self, event: Event) -> None:
         options: dict[str, Any] = {**DEFAULT_OPTIONS, **self.entry.options}
@@ -49,10 +91,13 @@ class GoveeBridge:
             return
 
         season = str(event.data.get("season") or "normal")
-        scene = scene_for_season(options, season)
-        if not scene:
-            _LOGGER.debug("No Govee scene configured for season %s", season)
+        scenes = scenes_for_season(options, season)
+        if not scenes:
+            _LOGGER.debug("No Govee scenes configured for season %s", season)
             return
+        index = self._rotation.get(season, 0)
+        scene = scenes[index % len(scenes)]
+        self._rotation[season] = index + 1
 
         applied: list[str] = []
         for entity_id in entities:
