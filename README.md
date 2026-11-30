@@ -4,7 +4,7 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Current release: **v0.2.0**. Phase 5 complete: Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow. For upgrades from an older Eaveglow shell-command automation, run side-by-side during the cutover; see `docs/CUTOVER.md`. Once verified, the old automation and its config can be removed.
+Current release: **v0.2.0**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
 
 ## What it does
 
@@ -101,8 +101,11 @@ Standalone HACS cannot be installed on these versions.
 Copy `custom_components/holiday_light_sync` from this repo into HA's
 `config/custom_components/` and restart Home Assistant.
 
-See [docs/CUTOVER.md](docs/CUTOVER.md) for configuration, verification and the
-side-by-side cutover from the old shell-command automation.
+## Verify
+
+- Press **Apply look (dry run)** — the notification should show the season, mode and summary.
+- Press **Apply look now** — WLED should change, and the configured Govee scene should fire if the bridge is set up.
+- Check the status sensor: `library_source`, `library_version`, `controller_version` and `library_sha` confirm the active look library. After a real Apply, `last_summary`, `last_mode` and `last_season` are populated; a dry run does not set them.
 
 ## Development
 
