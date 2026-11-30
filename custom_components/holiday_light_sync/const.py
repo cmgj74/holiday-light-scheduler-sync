@@ -20,6 +20,8 @@ CONF_FESTIVE_ONLY = "festive_only"
 CONF_GOVEE_ENTITY = "govee_entity"
 CONF_GOVEE_ENTITIES = "govee_entities"
 CONF_GOVEE_AUTO = "govee_auto"
+CONF_MIRROR_HOSTS = "mirror_hosts"
+CONF_MIRROR_PALETTES = "mirror_palettes"
 CONF_ENABLED = "enabled"
 
 DEFAULT_OPTIONS = {
@@ -38,6 +40,8 @@ DEFAULT_OPTIONS = {
     CONF_GOVEE_ENTITY: "",
     CONF_GOVEE_ENTITIES: [],
     CONF_GOVEE_AUTO: True,
+    CONF_MIRROR_HOSTS: [],
+    CONF_MIRROR_PALETTES: True,
 }
 
 PLATFORMS = ["button", "number", "select", "sensor", "switch"]

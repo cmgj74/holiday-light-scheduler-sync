@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9
+
+- Mirror applied looks to any number of secondary WLED controllers listed in the options.
+- Copy palette IDs exactly when the target has matching custom palette files; otherwise map by color family to a built-in palette.
+- Add **Sync palettes to mirrored WLED hosts** toggle.
+- Add `scripts/sync_wled_palettes.py` to copy custom palette files from main to secondaries.
+
 ## 0.1.8
 
 - Festive palette rule now allows blue and other colors as long as the palette contains red+green or red+white.

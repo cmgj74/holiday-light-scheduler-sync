@@ -22,6 +22,26 @@ palettes that contain **red+green or red+white** — blue and other colors are
 allowed as accents. Turn it off in the integration options if you want any
 Christmas palette, including blue/white-only winter looks.
 
+## Secondary WLED controllers
+
+Add extra WLED hosts under **Secondary WLED hosts** (comma-separated), e.g.
+`192.168.1.217, 192.168.1.218`. Every applied look is mirrored to all of them.
+
+**Sync palettes to mirrored WLED hosts** is on by default. If a secondary has
+the same custom palette file, the exact palette ID is copied. Otherwise the
+palette is mapped to the closest built-in palette by color family.
+
+Custom palette files are static. Copy them once with:
+
+```bash
+python3 scripts/sync_wled_palettes.py --source 192.168.1.230 \
+  --target 192.168.1.217 --target 192.168.1.218
+```
+
+Rerun that only if Eaveglow's palettes change. WLED's own UDP sync can remain on
+for immediate effect/color feedback; the integration's mirror runs after each
+look so the mapped palette wins.
+
 ## Govee bridge
 
 In the integration options, enable **Auto-discover Govee light entities** to include

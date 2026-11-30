@@ -15,17 +15,20 @@ from homeassistant.helpers.event import async_call_later, async_track_point_in_u
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
-from .compiler import plan_look
+from .compiler import load_palette_stops, plan_look
 from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
     CONF_ENABLED,
     CONF_MAX_MINUTES,
+    CONF_MIRROR_HOSTS,
+    CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
-from .coordinator import HolidayLightCoordinator
+from .coordinator import HolidayLightCoordinator, _get_json
+from .mirror import choose_palette_id, mirror_payload, normalise_hosts
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -116,6 +119,7 @@ class HolidayLightScheduler:
             timeout=aiohttp.ClientTimeout(total=10),
         ) as response:
             response.raise_for_status()
+        await self._mirror(data)
         self.hass.bus.async_fire(
             f"{DOMAIN}_look_applied",
             {
@@ -127,3 +131,52 @@ class HolidayLightScheduler:
         )
         _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
         return result
+
+    async def _mirror(self, data: dict[str, Any]) -> None:
+        load_palette_stops(data.get("library", {}))
+        options = self._options()
+        hosts = normalise_hosts(options.get(CONF_MIRROR_HOSTS, []))
+        if not hosts:
+            return
+        sync_palettes = bool(options.get(CONF_MIRROR_PALETTES, True))
+        session = async_get_clientsession(self.hass)
+        main_base = f"http://{self.coordinator.host}"
+        try:
+            main_state = await _get_json(session, f"{main_base}/json/state")
+        except Exception as err:
+            _LOGGER.warning("Mirror: could not read main state: %s", err)
+            return
+
+        segment = (main_state.get("seg") or [{}])[0]
+        main_palette = int(segment.get("pal") or 0)
+        custom_ids = data.get("custom_palette_ids", {})
+
+        for host in hosts:
+            try:
+                base = f"http://{host}"
+                target_info = await _get_json(session, f"{base}/json/info")
+                target_palettes = await _get_json(session, f"{base}/json/palettes")
+                names = [str(name) for name in target_palettes if isinstance(name, str)]
+                target_custom: dict[str, int] = {}
+                for slot in range(24):
+                    try:
+                        preset = await _get_json(session, f"{base}/palette{slot}.json")
+                    except Exception:
+                        continue
+                    preset_name = preset.get("n")
+                    if isinstance(preset_name, str) and preset_name:
+                        target_custom[preset_name] = 200 - slot
+                palette_id = choose_palette_id(main_palette, custom_ids, names, target_custom)
+                payload = mirror_payload(main_state, target_info, palette_id, sync_palettes)
+                async with session.post(
+                    f"{base}/json/state",
+                    json=payload,
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as response:
+                    response.raise_for_status()
+                if sync_palettes:
+                    _LOGGER.info("Mirrored look to %s (palette %s)", host, palette_id)
+                else:
+                    _LOGGER.info("Mirrored look to %s (palette unchanged)", host)
+            except Exception as err:
+                _LOGGER.warning("Mirror failed for %s: %s", host, err)

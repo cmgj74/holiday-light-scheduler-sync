@@ -22,6 +22,8 @@ from .const import (
     CONF_INTENSITY_MAX,
     CONF_INTENSITY_MIN,
     CONF_MAX_MINUTES,
+    CONF_MIRROR_HOSTS,
+    CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     CONF_MODE,
     CONF_SPEED_MAX,
@@ -33,6 +35,7 @@ from .const import (
 )
 from .govee_bridge import available_scenes, discover_govee_entities
 from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
+from .mirror import normalise_hosts
 
 
 async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
@@ -78,6 +81,8 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
         if user_input is not None:
+            user_input = dict(user_input)
+            user_input[CONF_MIRROR_HOSTS] = normalise_hosts(user_input.get(CONF_MIRROR_HOSTS))
             return self.async_create_entry(title="", data=user_input)
 
         number = lambda key, lo, hi: vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
@@ -101,6 +106,11 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_FESTIVE_ONLY, default=current[CONF_FESTIVE_ONLY]): bool,
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): entity_schema,
+            vol.Optional(
+                CONF_MIRROR_HOSTS,
+                default=", ".join(normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
+            ): str,
+            vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
         }
 
         effects = await self.hass.async_add_executor_job(available_scenes, self.hass, choices)

@@ -42,7 +42,9 @@
           "govee_scene_july_4th": "Govee scene - July 4th",
           "govee_auto": "Auto-discover Govee light entities",
           "govee_entities": "Additional Govee lights",
-          "festive_only": "Festive colors only (red/green/white Christmas)"
+          "festive_only": "Festive colors only (red/green/white Christmas)",
+          "mirror_hosts": "Secondary WLED hosts (comma-separated)",
+          "mirror_palettes": "Sync palettes to mirrored WLED hosts"
         }
       }
     }
