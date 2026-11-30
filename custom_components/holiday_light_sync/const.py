@@ -1,4 +1,4 @@
-"""Constants for Holiday Light Sync."""
+"""Constants for Holiday Light Scheduler & Sync."""
 
 DOMAIN = "holiday_light_sync"
 

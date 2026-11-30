@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Holiday Light Sync look compiler.
+"""Holiday Light Scheduler & Sync look compiler.
 
 Vendored from Eaveglow-Web's homeassistant/scripts/wled_random_look.py. Keep the
 golden tests in tests/test_compiler.py passing when updating this port, and

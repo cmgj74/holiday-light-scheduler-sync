@@ -1,4 +1,4 @@
-"""The Holiday Light Sync integration."""
+"""The Holiday Light Scheduler & Sync integration."""
 
 from __future__ import annotations
 

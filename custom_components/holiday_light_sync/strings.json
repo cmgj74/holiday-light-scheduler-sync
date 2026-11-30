@@ -9,7 +9,7 @@
         }
       },
       "reconfigure": {
-        "title": "Reconfigure Holiday Light Sync",
+        "title": "Reconfigure Holiday Light Scheduler & Sync",
         "description": "Change the Eaveglow controller address.",
         "data": {
           "host": "Controller address"
@@ -27,7 +27,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Holiday Light Sync options",
+        "title": "Holiday Light Scheduler & Sync options",
         "data": {
           "enabled": "Enable the built-in scheduler",
           "min_minutes": "Minimum minutes between looks",

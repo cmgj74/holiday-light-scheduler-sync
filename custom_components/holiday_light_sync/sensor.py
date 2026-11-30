@@ -1,4 +1,4 @@
-"""Sensor platform for Holiday Light Sync."""
+"""Sensor platform for Holiday Light Scheduler & Sync."""
 
 from __future__ import annotations
 

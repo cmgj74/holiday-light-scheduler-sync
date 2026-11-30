@@ -1,4 +1,4 @@
-"""Data coordinator for Holiday Light Sync."""
+"""Data coordinator for Holiday Light Scheduler & Sync."""
 
 from __future__ import annotations
 

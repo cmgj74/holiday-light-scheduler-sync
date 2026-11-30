@@ -1,4 +1,4 @@
-"""Button platform for Holiday Light Sync."""
+"""Button platform for Holiday Light Scheduler & Sync."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
             "create",
             {
                 "message": message,
-                "title": "Holiday Light Sync",
+                "title": "Holiday Light Scheduler & Sync",
                 "notification_id": f"{DOMAIN}_dry_run",
             },
             blocking=True,

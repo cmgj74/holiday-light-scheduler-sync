@@ -1,4 +1,4 @@
-"""In-process look scheduler for Holiday Light Sync."""
+"""In-process look scheduler for Holiday Light Scheduler & Sync."""
 
 from __future__ import annotations
 

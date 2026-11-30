@@ -1,4 +1,4 @@
-"""Switch entities for Holiday Light Sync options."""
+"""Switch entities for Holiday Light Scheduler & Sync options."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Config flow for Holiday Light Sync."""
+"""Config flow for Holiday Light Scheduler & Sync."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
 
 
 class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Holiday Light Sync."""
+    """Handle a config flow for Holiday Light Scheduler & Sync."""
 
     VERSION = 1
 
@@ -108,7 +108,7 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
-    """Options for Holiday Light Sync."""
+    """Options for Holiday Light Scheduler & Sync."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}

@@ -1,4 +1,4 @@
-"""Golden tests for the Holiday Light Sync compiler (stdlib unittest, no HA needed)."""
+"""Golden tests for the Holiday Light Scheduler & Sync compiler (stdlib unittest, no HA needed)."""
 
 from __future__ import annotations
 

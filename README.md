@@ -1,4 +1,4 @@
-# Holiday Light Sync
+# Holiday Light Scheduler & Sync
 
 Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lights.
 
@@ -18,7 +18,7 @@ The controller serves data only. No Python is downloaded from or executed on the
 
 ## Scheduling
 
-Holiday Light Sync is the look changer as well as the library/scene sync. With
+Holiday Light Scheduler & Sync is the look changer as well as the library/scene sync. With
 **Scheduler enabled** (on by default), it applies a look at sunset, then picks a
 new random look every **5–10 minutes** by default until the cutoff (23:00 by
 default), leaving the WLED off timer in control after that. The interval, cutoff,
@@ -95,14 +95,14 @@ Standalone HACS cannot be installed on these versions.
 2. Upper-right → **Add from link**
 3. Under **GitHub link**, enter `https://github.com/cmgj74/holiday-light-sync`
 4. Select **Add** — connect a GitHub account if prompted
-5. Find **Holiday Light Sync** and select **Install**
+5. Find **Holiday Light Scheduler & Sync** and select **Install**
 6. The setup flow should open directly; restart HA only if it asks
 
 ### Home Assistant 2026.10 or older (HACS)
 
 1. HACS → Integrations → ⋮ → Custom repositories
 2. Add `https://github.com/cmgj74/holiday-light-sync` as **Integration**
-3. Install **Holiday Light Sync**
+3. Install **Holiday Light Scheduler & Sync**
 4. Restart Home Assistant
 
 ### Manual install (any version)
