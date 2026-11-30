@@ -4,7 +4,7 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Phase 5 complete: HACS-ready, documented and covered by a GitHub Actions test workflow. It runs side-by-side with the existing Eaveglow shell-command automation; see `docs/CUTOVER.md` before disabling that old automation.
+Phase 5 complete: Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow. It runs side-by-side with the existing Eaveglow shell-command automation; see `docs/CUTOVER.md` before disabling that old automation.
 
 ## What this will do
 
@@ -27,15 +27,29 @@ No Govee entity configured means the bridge is off.
 
 ## Install
 
-HACS:
+### Home Assistant 2026.11 or newer (Marketplace)
+
+HACS is built into Home Assistant as **Marketplace** starting with 2026.11.
+Standalone HACS cannot be installed on these versions.
+
+1. **Settings → Marketplace** (accept the one-time risk notice if shown)
+2. Upper-right → **Add from link**
+3. Under **GitHub link**, enter `https://github.com/cmgj74/holiday-light-sync`
+4. Select **Add** — connect a GitHub account if prompted
+5. Find **Holiday Light Sync** and select **Install**
+6. The setup flow should open directly; restart HA only if it asks
+
+### Home Assistant 2026.10 or older (HACS)
 
 1. HACS → Integrations → ⋮ → Custom repositories
 2. Add `https://github.com/cmgj74/holiday-light-sync` as **Integration**
 3. Install **Holiday Light Sync**
 4. Restart Home Assistant
 
-Manual: copy `custom_components/holiday_light_sync` into HA's
-`config/custom_components/` and restart.
+### Manual install (any version)
+
+Copy `custom_components/holiday_light_sync` from this repo into HA's
+`config/custom_components/` and restart Home Assistant.
 
 See [docs/CUTOVER.md](docs/CUTOVER.md) for configuration, verification and the
 side-by-side cutover from the old shell-command automation.

@@ -5,14 +5,28 @@ automation. Both may apply looks during the parity period; that is expected.
 
 ## 1. Install
 
-HACS:
+### Home Assistant 2026.11+ (Marketplace)
+
+HACS is built into Home Assistant as **Marketplace** from 2026.11; standalone
+HACS cannot be installed on these versions.
+
+1. **Settings → Marketplace** (accept the one-time risk notice if shown)
+2. Upper-right → **Add from link**
+3. Enter `https://github.com/cmgj74/holiday-light-sync` under **GitHub link**
+4. Select **Add** and connect a GitHub account if prompted
+5. Find **Holiday Light Sync** → **Install**
+6. The setup flow should open directly; restart only if Home Assistant asks
+
+### Home Assistant 2026.10 or older (HACS)
 
 1. HACS → Integrations → ⋮ → Custom repositories
 2. Add `https://github.com/cmgj74/holiday-light-sync` as **Integration**
 3. Install **Holiday Light Sync**
 4. Restart Home Assistant
 
-Manual: copy `custom_components/holiday_light_sync` into HA's
+### Manual install (any version)
+
+Copy `custom_components/holiday_light_sync` into HA's
 `config/custom_components/` and restart.
 
 ## 2. Configure
