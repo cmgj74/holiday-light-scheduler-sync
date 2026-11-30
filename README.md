@@ -4,12 +4,12 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Phase 5 complete: Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow. It runs side-by-side with the existing Eaveglow shell-command automation; see `docs/CUTOVER.md` before disabling that old automation.
+Current release: **v0.2.0**. Phase 5 complete: Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow. For upgrades from an older Eaveglow shell-command automation, run side-by-side during the cutover; see `docs/CUTOVER.md`. Once verified, the old automation and its config can be removed.
 
-## What this will do
+## What it does
 
 - Read `/eaveglow.json` from the Eaveglow controller for layout and holiday calendar.
-- Use a bundled look library snapshot, with optional per-entry sources: bundled, controller URL, or custom URL.
+- Use the bundled look library snapshot by default in **auto** mode, which reads the controller's Eaveglow-Web version and fetches the matching GitHub tag's library when needed. Per-entry sources also allow bundled, controller-published or custom-URL libraries.
 - Read live WLED state and compile/apply looks in-process (Phase 2).
 - Own the random-look schedule instead of a shell-command automation (Phase 3).
 - Optionally drive a Govee cone tree with matching scenes/colors (Phase 4).

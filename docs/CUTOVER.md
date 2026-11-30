@@ -51,13 +51,14 @@ are populated from the combined `effect_list`, including DIY scenes.
 
 - Press **Apply look (dry run)** — the notification should show a season, mode and summary.
 - Press **Apply look now** — WLED should change; if the Govee entity is set, the matching scene should fire.
-- Check the status sensor attributes: `last_summary`, `last_mode`, `last_season`.
+- After a real Apply, check the status sensor attributes: `last_summary`, `last_mode`, `last_season`. A dry run does not set them.
 - Let it run through at least one full evening (sunset → cutoff) before cutover.
 
 ## 4. Cut over
 
 1. In HA, disable the old automation `wled_sunset_random_look`
    (Settings → Automations → WLED - Random look until cutoff → turn off).
+   If it has already been removed, skip this step.
 2. Leave the shell command and `sensor.eaveglow_settings` in place for a few days
    in case you need to roll back.
 3. Confirm the integration's scheduler is still applying looks on its own.
@@ -68,5 +69,7 @@ are populated from the combined `effect_list`, including DIY scenes.
 - Re-enable the old `wled_sunset_random_look` automation.
 
 Nothing on the controller changes during cutover: it still serves only
-`/eaveglow.json` and WLED API data. Look library comes from the user-selected
-source (bundled by default). No Python is downloaded from it.
+`/eaveglow.json` and WLED API data. The look library comes from the config
+entry's **Look library source**, which defaults to **auto** (read the controller
+version, fetch the matching GitHub tag, fall back to the bundled snapshot).
+No Python is downloaded from the controller.
