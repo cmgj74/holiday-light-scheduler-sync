@@ -28,6 +28,7 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
+from .govee_scenes import SCENE_PREFIX, SEASONS
 
 
 async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
@@ -95,4 +96,13 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_GOVEE_ENTITY, default=current[CONF_GOVEE_ENTITY]): str,
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        entity_id = str(current.get(CONF_GOVEE_ENTITY) or "").strip()
+        effects: list[str] = []
+        if entity_id and self.hass.states.get(entity_id):
+            effects = sorted(set(self.hass.states.get(entity_id).attributes.get("effect_list") or []))
+        scene_schema = vol.In([""] + effects) if effects else str
+        fields = dict(schema.schema)
+        for season in SEASONS:
+            key = f"{SCENE_PREFIX}{season}"
+            fields[vol.Optional(key, default=current.get(key, ""))] = scene_schema
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))
