@@ -236,6 +236,27 @@ class AdaptedModeTests(unittest.TestCase):
         self.assertEqual(w.playback_settings({}, None), (128, 7))
 
 
+class FestiveOnlyTests(unittest.TestCase):
+    def test_filters_christmas_to_strict_festive_ids(self):
+        looks = [
+            {"id": "builtin.candy_cane"},
+            {"id": "builtin.xm_evergreen"},
+            {"id": "builtin.festive_sparkle"},
+        ]
+        self.assertEqual(
+            [x["id"] for x in w.festive_only_looks(looks, "christmas", True)],
+            ["builtin.candy_cane", "builtin.festive_sparkle"],
+        )
+
+    def test_disabled_keeps_all(self):
+        looks = [{"id": "builtin.xm_evergreen"}]
+        self.assertEqual(w.festive_only_looks(looks, "christmas", False), looks)
+
+    def test_other_holidays_unaffected(self):
+        looks = [{"id": "builtin.xm_evergreen"}]
+        self.assertEqual(w.festive_only_looks(looks, "halloween", True), looks)
+
+
 class PlanLookTests(unittest.TestCase):
     def test_plan_look_returns_payload_without_io(self):
         snapshot = {"state": {"on": True, "bri": 128, "seg": GOLDEN["segments"]}, "info": {}}

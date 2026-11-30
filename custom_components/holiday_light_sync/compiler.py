@@ -308,6 +308,23 @@ def festive_looks(looks: list[dict], holiday_id: str, allow_warm: bool = False) 
     return kept or looks
 
 
+STRICT_FESTIVE_IDS = {
+    "builtin.candy_cane", "builtin.christmas_classic", "builtin.snowfall",
+    "builtin.north_pole", "builtin.christmas_tree", "builtin.xm_peppermint",
+    "builtin.xm_candy_twinkle", "builtin.xm_grinch", "builtin.xm_wonderland",
+    "builtin.xm_nutcracker", "builtin.xm_ugly_sweater", "builtin.xm_north_pole",
+    "builtin.xm_silver_bells", "builtin.festive_sparkle",
+}
+
+
+def festive_only_looks(looks: list[dict], holiday_id: str, enabled: bool = True) -> list[dict]:
+    """Keep only red/green/white Christmas looks when the strict toggle is on."""
+    if not enabled or holiday_id != "christmas":
+        return looks
+    kept = [e for e in looks if e.get("id") in STRICT_FESTIVE_IDS]
+    return kept or looks
+
+
 def usable_looks(holiday: dict | None, hidden: set[str]) -> list[dict]:
     looks = (holiday or {}).get("looks", [])
     return [l for l in looks if l.get("id") not in hidden]
@@ -1236,6 +1253,11 @@ def plan_look(
     holiday = active_holiday(on_date, holidays, effective)
     hidden = set((settings or {}).get("hiddenLooks") or [])
     entries = usable_looks(holiday, hidden)
+    entries = festive_only_looks(
+        entries,
+        holiday["id"] if holiday else "",
+        bool(options.get("festive_only", True)),
+    )
 
     snapshot = ensure_saved_layout(effective, snapshot or {}, dry_run=True)
     state = snapshot["state"]

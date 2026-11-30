@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Add **Festive colors only (red/green/white Christmas)** toggle, on by default.
+- Restricts Christmas look selection to red/green/white looks; disable it to allow green/gold, warm, ice-blue and other winter looks.
+
 ## 0.1.3
 
 - Per-season Govee scene fields are now multi-select; HA rotates through the chosen scenes on each look application.

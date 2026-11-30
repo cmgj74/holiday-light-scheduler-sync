@@ -15,6 +15,7 @@ from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
     CONF_ENABLED,
+    CONF_FESTIVE_ONLY,
     CONF_GOVEE_AUTO,
     CONF_GOVEE_ENTITIES,
     CONF_HOST,
@@ -97,6 +98,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_INTENSITY_MIN, default=current[CONF_INTENSITY_MIN]): number(CONF_INTENSITY_MIN, 1, 255),
             vol.Required(CONF_INTENSITY_MAX, default=current[CONF_INTENSITY_MAX]): number(CONF_INTENSITY_MAX, 1, 255),
             vol.Required(CONF_WARM_LOOKS, default=current[CONF_WARM_LOOKS]): bool,
+            vol.Required(CONF_FESTIVE_ONLY, default=current[CONF_FESTIVE_ONLY]): bool,
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): entity_schema,
         }

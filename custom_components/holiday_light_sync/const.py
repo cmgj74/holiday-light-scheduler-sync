@@ -15,6 +15,7 @@ CONF_SPEED_MAX = "speed_max"
 CONF_INTENSITY_MIN = "intensity_min"
 CONF_INTENSITY_MAX = "intensity_max"
 CONF_WARM_LOOKS = "warm_looks"
+CONF_FESTIVE_ONLY = "festive_only"
 
 CONF_GOVEE_ENTITY = "govee_entity"
 CONF_GOVEE_ENTITIES = "govee_entities"
@@ -33,6 +34,7 @@ DEFAULT_OPTIONS = {
     CONF_INTENSITY_MIN: 120,
     CONF_INTENSITY_MAX: 160,
     CONF_WARM_LOOKS: False,
+    CONF_FESTIVE_ONLY: True,
     CONF_GOVEE_ENTITY: "",
     CONF_GOVEE_ENTITIES: [],
     CONF_GOVEE_AUTO: True,

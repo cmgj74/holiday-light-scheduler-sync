@@ -41,7 +41,8 @@
           "govee_scene_st_patricks": "Govee scene - St. Patrick’s Day",
           "govee_scene_july_4th": "Govee scene - July 4th",
           "govee_auto": "Auto-discover Govee light entities",
-          "govee_entities": "Additional Govee lights"
+          "govee_entities": "Additional Govee lights",
+          "festive_only": "Festive colors only (red/green/white Christmas)"
         }
       }
     }

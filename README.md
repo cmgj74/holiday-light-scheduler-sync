@@ -15,6 +15,13 @@ Phase 5 complete: Marketplace/HACS-ready, documented and covered by a GitHub Act
 
 The controller serves data only. No Python is downloaded from or executed on the controller.
 
+## Christmas colors
+
+**Festive colors only (red/green/white Christmas)** is on by default. It limits
+the Christmas rotation to red, green and white looks. Turn it off in the
+integration options if you want green/gold, warm amber, ice-blue and other
+winter looks in the rotation.
+
 ## Govee bridge
 
 In the integration options, enable **Auto-discover Govee light entities** to include
