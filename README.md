@@ -4,7 +4,7 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Current release: **v0.2.0**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
+Current release: **v0.3.2**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
 
 ## What it does
 
@@ -79,10 +79,11 @@ are populated from the combined `effect_list` of those entities, including DIY
 scenes created in the Govee app.
 
 Choose one or more scenes per season (Christmas, Halloween, etc.), or leave
-**normal** as a fallback. HA rotates through the selected scenes in order on
-each look application. When a look is applied, the integration calls
-`light.turn_on` with the next `effect` on every selected/discovered light.
-No Govee lights configured or discovered means the bridge is off.
+**normal** as a fallback. On each look application the integration picks a
+scene at random from the selected scenes for that season — no scene repeats
+until every scene in the season has been used, then the pool reshuffles.
+HA calls `light.turn_on` with the chosen `effect` on every selected/discovered
+light. No Govee lights configured or discovered means the bridge is off.
 
 ## Install
 
@@ -107,13 +108,15 @@ Standalone HACS cannot be installed on these versions.
 
 ### Manual install (any version)
 
-Copy `custom_components/holiday_light_sync` from this repo into HA's
+Copy `custom_components/holiday_light_scheduler_sync` from this repo into HA's
 `config/custom_components/` and restart Home Assistant.
 
 ## Verify
 
-- Press **Apply look (dry run)** — the notification should show the season, mode and summary.
-- Press **Apply look now** — WLED should change, and the configured Govee scene should fire if the bridge is set up.
+- Press **Apply look (dry run)** — the notification shows the season, mode,
+  summary and which Govee scene would be selected (no lights change).
+- Press **Apply look now** — WLED changes, and the chosen Govee scene fires if
+  the bridge is set up.
 - Check the status sensor: `library_source`, `library_version`, `controller_version` and `library_sha` confirm the active look library. After a real Apply, `last_summary`, `last_mode` and `last_season` are populated; a dry run does not set them.
 
 ## Development
