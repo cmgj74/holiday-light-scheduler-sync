@@ -70,6 +70,32 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Change the Eaveglow controller host for this entry."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = str(user_input[CONF_HOST]).strip().rstrip("/")
+            async with aiohttp.ClientSession() as session:
+                try:
+                    await _get_json(session, f"http://{host}/eaveglow.json")
+                    await _get_json(session, f"http://{host}/eaveglow-library.json")
+                except Exception:  # noqa: BLE001 - validate any controller failure
+                    errors["base"] = "cannot_connect"
+                else:
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        data_updates={CONF_HOST: host},
+                        title=f"Eaveglow ({host})",
+                    )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_HOST, default=entry.data.get(CONF_HOST, DEFAULT_HOST)): str}
+            ),
+            errors=errors,
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> config_entries.OptionsFlow:

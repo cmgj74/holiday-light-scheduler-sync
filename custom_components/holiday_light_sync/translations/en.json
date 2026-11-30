@@ -7,13 +7,21 @@
         "data": {
           "host": "Controller address"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Holiday Light Sync",
+        "description": "Change the Eaveglow controller address.",
+        "data": {
+          "host": "Controller address"
+        }
       }
     },
     "error": {
       "cannot_connect": "Could not reach the controller."
     },
     "abort": {
-      "already_configured": "This controller is already configured."
+      "already_configured": "This controller is already configured.",
+      "reconfigure_successful": "Controller address updated."
     }
   },
   "options": {

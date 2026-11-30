@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- Add a **Reconfigure** flow so the main Eaveglow/WLED controller host can be changed from the Home Assistant UI without removing the integration.
+
 ## 0.1.12
 
 - Fix **Apply look (dry run)** on HA 2026.11 by using the persistent notification service instead of removed `hass.components`.
