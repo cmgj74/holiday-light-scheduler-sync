@@ -103,7 +103,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): entity_schema,
         }
 
-        effects = available_scenes(self.hass, choices)
+        effects = await self.hass.async_add_executor_job(available_scenes, self.hass, choices)
         scene_schema = cv.multi_select(effects) if effects else [str]
         for season in SEASONS:
             key = f"{SCENE_PREFIX}{season}"

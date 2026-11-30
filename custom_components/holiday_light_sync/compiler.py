@@ -991,7 +991,7 @@ def build_look(state: dict, effects: list[str], palettes: list[str], rng: random
     updates = []
     for seg in segments:
         seg_id = seg.get("id", 0)
-        updates.append({
+        update = {
             "id": seg_id,
             "on": True,
             "fx": assigned.get(seg_id, 0),
@@ -1001,7 +1001,12 @@ def build_look(state: dict, effects: list[str], palettes: list[str], rng: random
             "col": segment_colors.get(
                 seg_id, [[255, 170, 90], [255, 255, 255], [0, 0, 0]]
             ),
-        })
+        }
+        # Preserve geometry so a collapsed layout is restored on the next POST.
+        for key in ("start", "stop", "grp", "spc", "rev", "bri"):
+            if key in seg:
+                update[key] = seg[key]
+        updates.append(update)
 
     varied = len({(s["pal"], tuple(tuple(c) for c in s["col"])) for s in updates})
     label = "recipe" if christmas else "mood"

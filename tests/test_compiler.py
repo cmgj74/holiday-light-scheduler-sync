@@ -257,6 +257,24 @@ class FestiveOnlyTests(unittest.TestCase):
         self.assertEqual(w.festive_only_looks(looks, "halloween", True), looks)
 
 
+class BuildLookGeometryTests(unittest.TestCase):
+    def test_preserves_segment_ranges(self):
+        segments = [
+            {"id": 0, "start": 0, "stop": 10, "n": "Lower Peak"},
+            {"id": 1, "start": 10, "stop": 20, "n": "Lower Apex"},
+        ]
+        updates, _ = w.build_look(
+            {"seg": segments},
+            GOLDEN["effects"],
+            GOLDEN["palettes"],
+            w.random.Random(1),
+            True,
+        )
+        self.assertEqual([u.get("start") for u in updates], [0, 10])
+        self.assertEqual([u.get("stop") for u in updates], [10, 20])
+        self.assertEqual([u.get("id") for u in updates], [0, 1])
+
+
 class PlanLookTests(unittest.TestCase):
     def test_plan_look_returns_payload_without_io(self):
         snapshot = {"state": {"on": True, "bri": 128, "seg": GOLDEN["segments"]}, "info": {}}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Fix adapted looks dropping `start`/`stop` from segments, which caused WLED to collapse the saved 20-zone layout to 1 segment.
+- Move Govee scene discovery off the HA event loop.
+
 ## 0.1.5
 
 - Remove blue/white **Winter Wonderland** from the strict festive list, so "red/green/white only" truly excludes blue winter looks.
