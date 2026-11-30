@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11
+
+- Enforce the look cutoff in `_apply()` for every scheduled callback, including the sunset callback HA fires after a restart. Only manual Apply look now can turn lights on after cutoff.
+
 ## 0.1.10
 
 - Skip interval look applications once the cutoff time is reached, so WLED's 23:00 off timer is not overridden by a late scheduled look.

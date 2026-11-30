@@ -62,6 +62,11 @@ class HolidayLightScheduler:
     def _options(self) -> dict[str, Any]:
         return {**DEFAULT_OPTIONS, **self.entry.options}
 
+    def _past_cutoff(self) -> bool:
+        options = self._options()
+        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
+        return dt_util.now().time() >= cutoff
+
     def _schedule_sunset(self) -> None:
         sunset = get_astral_event_date(self.hass, "sunset", dt_util.now().date())
         if sunset is None:
@@ -76,12 +81,6 @@ class HolidayLightScheduler:
         self._schedule_next()
 
     async def _interval_arrived(self, _now: datetime) -> None:
-        options = self._options()
-        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
-        if dt_util.now().time() >= cutoff:
-            _LOGGER.info("Cutoff reached; skipping interval look so WLED can stay off")
-            self._schedule_sunset()
-            return
         await self._apply()
         self._schedule_next()
 
@@ -101,11 +100,14 @@ class HolidayLightScheduler:
         self._unsub = async_call_later(self.hass, delay * 60, self._interval_arrived)
 
     async def async_apply_now(self) -> dict[str, Any]:
-        result = await self._apply()
+        result = await self._apply(force=True)
         self._schedule_next()
         return result
 
-    async def _apply(self) -> dict[str, Any]:
+    async def _apply(self, force: bool = False) -> dict[str, Any]:
+        if not force and self._past_cutoff():
+            _LOGGER.info("Cutoff reached; skipping scheduled look so WLED can stay off")
+            return self.last_result or {"skipped": "cutoff"}
         await self.coordinator.async_request_refresh()
         data = self.coordinator.data or {}
         result = plan_look(
