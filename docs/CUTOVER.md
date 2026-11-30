@@ -40,11 +40,11 @@ Then open the integration's **Configure** button:
 
 - enable/disable the built-in scheduler
 - set delay, cutoff, mode, speed and intensity
-- set the Govee cone-tree entity
-- choose a Govee scene per season
+- enable **Auto-discover Govee light entities**, or add lights under **Additional Govee lights**
+- choose a Govee scene per season (applied to every selected light)
 
-After setting the Govee entity, **reopen the options form** — scene dropdowns
-are populated from that entity's live `effect_list`, including DIY scenes.
+After changing Govee lights, **reopen the options form** — scene dropdowns
+are populated from the combined `effect_list`, including DIY scenes.
 
 ## 3. Verify side-by-side
 

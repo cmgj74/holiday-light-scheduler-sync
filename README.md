@@ -17,13 +17,19 @@ The controller serves data only. No Python is downloaded from or executed on the
 
 ## Govee bridge
 
-In the integration options, set **Govee light entity** to your cone tree's `light.*` entity.
-After it is set, reopen the options form — the scene dropdowns will be populated from that
-entity's live `effect_list`, including DIY scenes created in the Govee app.
+In the integration options, enable **Auto-discover Govee light entities** to include
+all `light.*` entities registered by any Govee integration. Additional lights can
+also be selected under **Additional Govee lights**; the legacy single-entity setting
+is migrated automatically.
 
-Choose a scene per season (Christmas, Halloween, etc.), or leave **normal** as a fallback.
-When a look is applied, the integration calls `light.turn_on` with the matching `effect`.
-No Govee entity configured means the bridge is off.
+Reopen the options form after setting/changing Govee entities — the scene dropdowns
+are populated from the combined `effect_list` of those entities, including DIY
+scenes created in the Govee app.
+
+Choose a scene per season (Christmas, Halloween, etc.), or leave **normal** as a
+fallback. When a look is applied, the integration calls `light.turn_on` with the
+matching `effect` on every selected/discovered light. No Govee lights configured or
+discovered means the bridge is off.
 
 ## Install
 

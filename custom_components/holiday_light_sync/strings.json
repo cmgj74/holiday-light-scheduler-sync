@@ -32,7 +32,6 @@
           "intensity_min": "Minimum intensity",
           "intensity_max": "Maximum intensity",
           "warm_looks": "Allow warm Christmas looks",
-          "govee_entity": "Govee light entity (optional)",
           "govee_scene_normal": "Govee scene - normal",
           "govee_scene_christmas": "Govee scene - Christmas",
           "govee_scene_halloween": "Govee scene - Halloween",
@@ -40,7 +39,9 @@
           "govee_scene_easter": "Govee scene - Easter",
           "govee_scene_valentines": "Govee scene - Valentine’s Day",
           "govee_scene_st_patricks": "Govee scene - St. Patrick’s Day",
-          "govee_scene_july_4th": "Govee scene - July 4th"
+          "govee_scene_july_4th": "Govee scene - July 4th",
+          "govee_auto": "Auto-discover Govee light entities",
+          "govee_entities": "Additional Govee lights"
         }
       }
     }

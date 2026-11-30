@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Support multiple Govee lights and auto-discovery of Govee light entities already registered in HA.
+- Per-season scenes are applied to all selected/discovered lights; legacy single-entity setting is migrated.
+
 ## 0.1.1
 
 - Fix options flow on HA 2026.11 by removing deprecated manual `self.config_entry` assignment.

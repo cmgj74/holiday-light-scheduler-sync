@@ -27,6 +27,17 @@ class SceneForSeasonTests(unittest.TestCase):
     def test_key_helper(self):
         self.assertEqual(g.scene_key("july_4th"), "govee_scene_july_4th")
 
+    def test_normalise_multiple_entities(self):
+        options = {"govee_entities": ["light.a", "light.b"], "govee_entity": "light.c"}
+        self.assertEqual(g.normalise_entities(options), ["light.a", "light.b", "light.c"])
+
+    def test_normalise_legacy_single_entity(self):
+        self.assertEqual(g.normalise_entities({"govee_entity": "light.c"}), ["light.c"])
+
+    def test_normalise_dedupes_and_ignores_blank(self):
+        options = {"govee_entities": ["light.a", "", "light.a"], "govee_entity": ""}
+        self.assertEqual(g.normalise_entities(options), ["light.a"])
+
 
 if __name__ == "__main__":
     unittest.main()

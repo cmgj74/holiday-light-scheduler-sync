@@ -9,12 +9,14 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers import config_validation as cv
 
 from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
     CONF_ENABLED,
-    CONF_GOVEE_ENTITY,
+    CONF_GOVEE_AUTO,
+    CONF_GOVEE_ENTITIES,
     CONF_HOST,
     CONF_INTENSITY_MAX,
     CONF_INTENSITY_MIN,
@@ -28,7 +30,8 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
-from .govee_scenes import SCENE_PREFIX, SEASONS
+from .govee_bridge import discover_govee_entities
+from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
 
 
 async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
@@ -77,28 +80,35 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(title="", data=user_input)
 
         number = lambda key, lo, hi: vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
-                vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
-                vol.Required(CONF_MAX_MINUTES, default=current[CONF_MAX_MINUTES]): number(CONF_MAX_MINUTES, 1, 240),
-                vol.Required(CONF_CUTOFF_HOUR, default=current[CONF_CUTOFF_HOUR]): number(CONF_CUTOFF_HOUR, 0, 23),
-                vol.Required(CONF_CUTOFF_MINUTE, default=current[CONF_CUTOFF_MINUTE]): number(CONF_CUTOFF_MINUTE, 0, 59),
-                vol.Required(CONF_MODE, default=current[CONF_MODE]): vol.In(["random", "exact", "adapted"]),
-                vol.Required(CONF_SPEED_MIN, default=current[CONF_SPEED_MIN]): number(CONF_SPEED_MIN, 1, 255),
-                vol.Required(CONF_SPEED_MAX, default=current[CONF_SPEED_MAX]): number(CONF_SPEED_MAX, 1, 255),
-                vol.Required(CONF_INTENSITY_MIN, default=current[CONF_INTENSITY_MIN]): number(CONF_INTENSITY_MIN, 1, 255),
-                vol.Required(CONF_INTENSITY_MAX, default=current[CONF_INTENSITY_MAX]): number(CONF_INTENSITY_MAX, 1, 255),
-                vol.Required(CONF_WARM_LOOKS, default=current[CONF_WARM_LOOKS]): bool,
-                vol.Optional(CONF_GOVEE_ENTITY, default=current[CONF_GOVEE_ENTITY]): str,
-            }
-        )
-        entity_id = str(current.get(CONF_GOVEE_ENTITY) or "").strip()
+        selected = normalise_entities(current)
+        discovered = discover_govee_entities(self.hass)
+        choices = sorted(set(selected + discovered))
+        entity_schema = cv.multi_select(choices) if choices else [str]
+
+        fields = {
+            vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
+            vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
+            vol.Required(CONF_MAX_MINUTES, default=current[CONF_MAX_MINUTES]): number(CONF_MAX_MINUTES, 1, 240),
+            vol.Required(CONF_CUTOFF_HOUR, default=current[CONF_CUTOFF_HOUR]): number(CONF_CUTOFF_HOUR, 0, 23),
+            vol.Required(CONF_CUTOFF_MINUTE, default=current[CONF_CUTOFF_MINUTE]): number(CONF_CUTOFF_MINUTE, 0, 59),
+            vol.Required(CONF_MODE, default=current[CONF_MODE]): vol.In(["random", "exact", "adapted"]),
+            vol.Required(CONF_SPEED_MIN, default=current[CONF_SPEED_MIN]): number(CONF_SPEED_MIN, 1, 255),
+            vol.Required(CONF_SPEED_MAX, default=current[CONF_SPEED_MAX]): number(CONF_SPEED_MAX, 1, 255),
+            vol.Required(CONF_INTENSITY_MIN, default=current[CONF_INTENSITY_MIN]): number(CONF_INTENSITY_MIN, 1, 255),
+            vol.Required(CONF_INTENSITY_MAX, default=current[CONF_INTENSITY_MAX]): number(CONF_INTENSITY_MAX, 1, 255),
+            vol.Required(CONF_WARM_LOOKS, default=current[CONF_WARM_LOOKS]): bool,
+            vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
+            vol.Optional(CONF_GOVEE_ENTITIES, default=selected): entity_schema,
+        }
+
         effects: list[str] = []
-        if entity_id and self.hass.states.get(entity_id):
-            effects = sorted(set(self.hass.states.get(entity_id).attributes.get("effect_list") or []))
+        for entity_id in choices:
+            state = self.hass.states.get(entity_id)
+            if state:
+                for effect in state.attributes.get("effect_list") or []:
+                    if effect not in effects:
+                        effects.append(str(effect))
         scene_schema = vol.In([""] + effects) if effects else str
-        fields = dict(schema.schema)
         for season in SEASONS:
             key = f"{SCENE_PREFIX}{season}"
             fields[vol.Optional(key, default=current.get(key, ""))] = scene_schema
