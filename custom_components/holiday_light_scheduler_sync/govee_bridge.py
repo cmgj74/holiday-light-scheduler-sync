@@ -5,6 +5,7 @@ from __future__ import annotations
 import glob
 import json
 import logging
+import random
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +83,7 @@ class GoveeBridge:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        self._rotation: dict[str, int] = {}
+        self._pools: dict[str, list[str]] = {}
 
     async def async_handle_event(self, event: Event) -> None:
         options: dict[str, Any] = {**DEFAULT_OPTIONS, **self.entry.options}
@@ -95,9 +96,11 @@ class GoveeBridge:
         if not scenes:
             _LOGGER.debug("No Govee scenes configured for season %s", season)
             return
-        index = self._rotation.get(season, 0)
-        scene = scenes[index % len(scenes)]
-        self._rotation[season] = index + 1
+        pool = self._pools.get(season)
+        if not pool:
+            pool = random.sample(scenes, len(scenes))
+            self._pools[season] = pool
+        scene = pool.pop()
 
         applied: list[str] = []
         for entity_id in entities:
