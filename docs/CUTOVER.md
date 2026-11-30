@@ -1,0 +1,56 @@
+# Cutover guide
+
+The integration runs **side-by-side** with the existing Eaveglow shell-command
+automation. Both may apply looks during the parity period; that is expected.
+
+## 1. Install
+
+HACS:
+
+1. HACS → Integrations → ⋮ → Custom repositories
+2. Add `https://github.com/cmgj74/holiday-light-sync` as **Integration**
+3. Install **Holiday Light Sync**
+4. Restart Home Assistant
+
+Manual: copy `custom_components/holiday_light_sync` into HA's
+`config/custom_components/` and restart.
+
+## 2. Configure
+
+Settings → Devices & services → Add integration → **Holiday Light Sync**.
+
+Enter the Eaveglow controller address (for example `192.168.1.230`). The config
+flow checks `/eaveglow.json` and `/eaveglow-library.json` before saving.
+
+Then open the integration's **Configure** button:
+
+- enable/disable the built-in scheduler
+- set delay, cutoff, mode, speed and intensity
+- set the Govee cone-tree entity
+- choose a Govee scene per season
+
+After setting the Govee entity, **reopen the options form** — scene dropdowns
+are populated from that entity's live `effect_list`, including DIY scenes.
+
+## 3. Verify side-by-side
+
+- Press **Apply look (dry run)** — the notification should show a season, mode and summary.
+- Press **Apply look now** — WLED should change; if the Govee entity is set, the matching scene should fire.
+- Check the status sensor attributes: `last_summary`, `last_mode`, `last_season`.
+- Let it run through at least one full evening (sunset → cutoff) before cutover.
+
+## 4. Cut over
+
+1. In HA, disable the old automation `wled_sunset_random_look`
+   (Settings → Automations → WLED - Random look until cutoff → turn off).
+2. Leave the shell command and `sensor.eaveglow_settings` in place for a few days
+   in case you need to roll back.
+3. Confirm the integration's scheduler is still applying looks on its own.
+
+## 5. Roll back
+
+- Turn off the integration's **Scheduler enabled** switch.
+- Re-enable the old `wled_sunset_random_look` automation.
+
+Nothing on the controller changes during cutover: it still serves only
+`/eaveglow.json` and `/eaveglow-library.json`. No Python is downloaded from it.

@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+- Initial HACS-ready scaffold.
+- Config flow and options flow for controller address, timing, mode and ranges.
+- Coordinator for controller settings, look library, WLED state, effects, palettes and custom palette IDs.
+- Vendored compiler with golden tests against the Eaveglow TypeScript output.
+- In-process sunset/random-interval scheduler and settings entities.
+- `apply_look` service and Apply now / dry-run buttons.
+- Optional Govee scene bridge with per-season scene selection.
