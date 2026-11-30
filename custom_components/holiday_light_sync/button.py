@@ -65,8 +65,13 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
             f"Dry run for {self.coordinator.host}: {result['summary']} "
             f"[{result['mode']}], season {result['season']}."
         )
-        self.hass.components.persistent_notification.async_create(
-            message,
-            title="Holiday Light Sync",
-            notification_id=f"{DOMAIN}_dry_run",
+        await self.hass.services.async_call(
+            "persistent_notification",
+            "create",
+            {
+                "message": message,
+                "title": "Holiday Light Sync",
+                "notification_id": f"{DOMAIN}_dry_run",
+            },
+            blocking=True,
         )

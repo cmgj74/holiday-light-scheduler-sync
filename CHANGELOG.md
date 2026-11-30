@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- Fix **Apply look (dry run)** on HA 2026.11 by using the persistent notification service instead of removed `hass.components`.
+
 ## 0.1.11
 
 - Enforce the look cutoff in `_apply()` for every scheduled callback, including the sunset callback HA fires after a restart. Only manual Apply look now can turn lights on after cutoff.
