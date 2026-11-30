@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Remove blue/white **Winter Wonderland** from the strict festive list, so "red/green/white only" truly excludes blue winter looks.
+
 ## 0.1.4
 
 - Add **Festive colors only (red/green/white Christmas)** toggle, on by default.

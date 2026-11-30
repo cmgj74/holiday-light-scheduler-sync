@@ -311,7 +311,7 @@ def festive_looks(looks: list[dict], holiday_id: str, allow_warm: bool = False) 
 STRICT_FESTIVE_IDS = {
     "builtin.candy_cane", "builtin.christmas_classic", "builtin.snowfall",
     "builtin.north_pole", "builtin.christmas_tree", "builtin.xm_peppermint",
-    "builtin.xm_candy_twinkle", "builtin.xm_grinch", "builtin.xm_wonderland",
+    "builtin.xm_candy_twinkle", "builtin.xm_grinch",
     "builtin.xm_nutcracker", "builtin.xm_ugly_sweater", "builtin.xm_north_pole",
     "builtin.xm_silver_bells", "builtin.festive_sparkle",
 }
