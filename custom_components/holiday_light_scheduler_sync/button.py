@@ -63,9 +63,17 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
             options={**DEFAULT_OPTIONS, **self._scheduler.entry.options},
             custom_palette_ids=data.get("custom_palette_ids", {}),
         )
+        season = str(result.get("season") or "normal")
+        scene_line = ""
+        bridge = self.hass.data.get(DOMAIN, {}).get(self._scheduler.entry.entry_id, {}).get("bridge")
+        if bridge is not None:
+            options = {**DEFAULT_OPTIONS, **self._scheduler.entry.options}
+            predicted = bridge.predict_scene(season, options)
+            if predicted:
+                scene_line = f" Govee scene: {predicted}."
         message = (
             f"Dry run for {self.coordinator.host}: {result['summary']} "
-            f"[{result['mode']}], season {result['season']}."
+            f"[{result['mode']}], season {season}.{scene_line}"
         )
         await self.hass.services.async_call(
             "persistent_notification",

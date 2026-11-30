@@ -85,6 +85,17 @@ class GoveeBridge:
         self.entry = entry
         self._pools: dict[str, list[str]] = {}
 
+    def predict_scene(self, season: str, options: dict[str, Any]) -> str | None:
+        """Return the scene that would be selected next, without consuming from the pool."""
+        scenes = scenes_for_season(options, season)
+        if not scenes:
+            return None
+        pool = self._pools.get(season)
+        if not pool:
+            pool = random.sample(scenes, len(scenes))
+            self._pools[season] = pool
+        return pool[-1]
+
     async def async_handle_event(self, event: Event) -> None:
         options: dict[str, Any] = {**DEFAULT_OPTIONS, **self.entry.options}
         entities = target_entities(self.hass, options)
