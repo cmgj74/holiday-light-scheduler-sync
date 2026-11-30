@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import random
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import aiohttp
@@ -68,13 +68,30 @@ class HolidayLightScheduler:
         return dt_util.now().time() >= cutoff
 
     def _schedule_sunset(self) -> None:
-        sunset = get_astral_event_date(self.hass, "sunset", dt_util.now().date())
+        now = dt_util.now()
+        sunset = get_astral_event_date(self.hass, "sunset", now.date())
         if sunset is None:
             _LOGGER.warning("No sunset available; retrying in one hour")
             self._unsub = async_call_later(self.hass, 3600, self._sunset_arrived)
             return
+        # If today's sunset has already passed, schedule tomorrow's so the
+        # first look fires at the next sunset instead of immediately on start.
+        if dt_util.as_local(sunset) <= now:
+            sunset = get_astral_event_date(
+                self.hass, "sunset", (now + timedelta(days=1)).date()
+            )
+            if sunset is None:
+                _LOGGER.warning(
+                    "No sunset available for tomorrow; retrying in one hour"
+                )
+                self._unsub = async_call_later(
+                    self.hass, 3600, self._sunset_arrived
+                )
+                return
         _LOGGER.debug("Next look scheduled at sunset %s", sunset)
-        self._unsub = async_track_point_in_utc_time(self.hass, self._sunset_arrived, sunset)
+        self._unsub = async_track_point_in_utc_time(
+            self.hass, self._sunset_arrived, sunset
+        )
 
     async def _sunset_arrived(self, _now: datetime) -> None:
         await self._apply()
