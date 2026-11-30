@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT = ROOT / "custom_components" / "holiday_light_sync"
+COMPONENT = ROOT / "custom_components" / "holiday_light_scheduler_sync"
 
 
 def _load(name: str, path: Path):

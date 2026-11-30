@@ -19,7 +19,7 @@ def _load_module(name: str, path: Path):
     return module
 
 
-w = _load_module("hls_compiler", ROOT / "custom_components" / "holiday_light_sync" / "compiler.py")
+w = _load_module("hls_compiler", ROOT / "custom_components" / "holiday_light_scheduler_sync" / "compiler.py")
 
 
 EFFECTS = ["Solid", "Breathe", "Fade", "Twinklefox", "Sparkle", "Drip", "Rain", "Colorwaves"]

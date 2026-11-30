@@ -21,6 +21,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     async_add_entities([
         HolidayLightApplyButton(coordinator, scheduler, entry.entry_id),
         HolidayLightDryRunButton(coordinator, scheduler, entry.entry_id),
+        HolidayLightStopScheduleButton(coordinator, scheduler, entry.entry_id),
+        HolidayLightStartScheduleButton(coordinator, scheduler, entry.entry_id),
     ])
 
 
@@ -75,3 +77,31 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
             },
             blocking=True,
         )
+
+
+class HolidayLightStopScheduleButton(CoordinatorEntity[HolidayLightCoordinator], ButtonEntity):
+    """Stop the automatic schedule (no more looks until started again)."""
+
+    _attr_name = "Stop schedule"
+
+    def __init__(self, coordinator, scheduler, entry_id) -> None:
+        super().__init__(coordinator)
+        self._scheduler = scheduler
+        self._attr_unique_id = f"{entry_id}_stop_schedule"
+
+    async def async_press(self) -> None:
+        self._scheduler.async_stop()
+
+
+class HolidayLightStartScheduleButton(CoordinatorEntity[HolidayLightCoordinator], ButtonEntity):
+    """Start the automatic schedule (looks resume at sunset / next interval)."""
+
+    _attr_name = "Start schedule"
+
+    def __init__(self, coordinator, scheduler, entry_id) -> None:
+        super().__init__(coordinator)
+        self._scheduler = scheduler
+        self._attr_unique_id = f"{entry_id}_start_schedule"
+
+    async def async_press(self) -> None:
+        self._scheduler.async_start()

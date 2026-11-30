@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "custom_components" / "holiday_light_sync"))
+sys.path.insert(0, str(ROOT / "custom_components" / "holiday_light_scheduler_sync"))
 
 import govee_scenes as g  # noqa: E402
 

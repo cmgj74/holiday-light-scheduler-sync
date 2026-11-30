@@ -1,5 +1,5 @@
 {
-  "domain": "holiday_light_sync",
+  "domain": "holiday_light_scheduler_sync",
   "name": "Holiday Light Scheduler & Sync",
   "config_flow": true,
   "documentation": "https://github.com/cmgj74/holiday-light-scheduler-sync",

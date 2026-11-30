@@ -71,3 +71,38 @@ def _register_service(hass: HomeAssistant) -> None:
         apply_look,
         schema=vol.Schema({vol.Optional("entry_id"): str}),
     )
+
+    async def stop_schedule(call: ServiceCall) -> None:
+        entry_id = call.data.get("entry_id")
+        if entry_id:
+            runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+            runtimes = [runtime] if runtime else []
+        else:
+            runtimes = list(hass.data.get(DOMAIN, {}).values())
+        for runtime in runtimes:
+            runtime["scheduler"].async_stop()
+            _LOGGER.info("Schedule stopped for %s", runtime["coordinator"].host)
+
+    async def start_schedule(call: ServiceCall) -> None:
+        entry_id = call.data.get("entry_id")
+        if entry_id:
+            runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+            runtimes = [runtime] if runtime else []
+        else:
+            runtimes = list(hass.data.get(DOMAIN, {}).values())
+        for runtime in runtimes:
+            runtime["scheduler"].async_start()
+            _LOGGER.info("Schedule started for %s", runtime["coordinator"].host)
+
+    hass.services.async_register(
+        DOMAIN,
+        "stop_schedule",
+        stop_schedule,
+        schema=vol.Schema({vol.Optional("entry_id"): str}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "start_schedule",
+        start_schedule,
+        schema=vol.Schema({vol.Optional("entry_id"): str}),
+    )

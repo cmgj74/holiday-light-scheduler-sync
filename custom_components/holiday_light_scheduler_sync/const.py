@@ -1,6 +1,6 @@
 """Constants for Holiday Light Scheduler & Sync."""
 
-DOMAIN = "holiday_light_sync"
+DOMAIN = "holiday_light_scheduler_sync"
 
 CONF_HOST = "host"
 DEFAULT_HOST = "192.168.1.230"
