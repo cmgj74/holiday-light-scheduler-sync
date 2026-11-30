@@ -4,8 +4,7 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Phase 1 scaffold: config flow, controller coordinator, status sensor and a dry-run button.
-The current Eaveglow shell-command automation remains the active look writer during development.
+Phase 2 complete: the generator is vendored as `compiler.py` and verified by 22 golden tests against the Eaveglow TypeScript output. The integration itself is still a scaffold; the current Eaveglow shell-command automation remains the active look writer during development.
 
 ## What this will do
 
