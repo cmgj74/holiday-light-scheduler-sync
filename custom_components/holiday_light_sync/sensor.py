@@ -1,0 +1,45 @@
+"""Sensor platform for Holiday Light Sync."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN
+from .coordinator import HolidayLightCoordinator
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    coordinator: HolidayLightCoordinator = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([HolidayLightStatusSensor(coordinator, entry.entry_id)])
+
+
+class HolidayLightStatusSensor(CoordinatorEntity[HolidayLightCoordinator], SensorEntity):
+    """Controller connection status."""
+
+    _attr_name = "Eaveglow controller status"
+
+    def __init__(self, coordinator: HolidayLightCoordinator, entry_id: str) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry_id}_status"
+
+    @property
+    def native_value(self) -> str:
+        return "ok" if self.coordinator.last_update_success else "error"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data or {}
+        library = data.get("library", {})
+        settings = data.get("settings", {})
+        return {
+            "host": self.coordinator.host,
+            "looks": len(library.get("looks", [])),
+            "holidays": len(library.get("holidays", [])),
+            "active_look": settings.get("activeLookId"),
+        }

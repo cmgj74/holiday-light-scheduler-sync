@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Eaveglow",
+        "description": "Enter the IP or hostname of the controller running Eaveglow.",
+        "data": {"host": "Controller address"}
+      }
+    },
+    "error": {"cannot_connect": "Could not reach the controller."},
+    "abort": {"already_configured": "This controller is already configured."}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Holiday Light Sync options",
+        "data": {
+          "min_minutes": "Minimum minutes between looks",
+          "max_minutes": "Maximum minutes between looks",
+          "cutoff_hour": "Cutoff hour",
+          "cutoff_minute": "Cutoff minute",
+          "mode": "Look mode",
+          "speed_min": "Minimum speed",
+          "speed_max": "Maximum speed",
+          "intensity_min": "Minimum intensity",
+          "intensity_max": "Maximum intensity",
+          "warm_looks": "Allow warm Christmas looks",
+          "govee_entity": "Govee light entity (optional)"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+"""Constants for Holiday Light Sync."""
+
+DOMAIN = "holiday_light_sync"
+
+CONF_HOST = "host"
+DEFAULT_HOST = "192.168.1.230"
+
+CONF_MIN_MINUTES = "min_minutes"
+CONF_MAX_MINUTES = "max_minutes"
+CONF_CUTOFF_HOUR = "cutoff_hour"
+CONF_CUTOFF_MINUTE = "cutoff_minute"
+CONF_MODE = "mode"
+CONF_SPEED_MIN = "speed_min"
+CONF_SPEED_MAX = "speed_max"
+CONF_INTENSITY_MIN = "intensity_min"
+CONF_INTENSITY_MAX = "intensity_max"
+CONF_WARM_LOOKS = "warm_looks"
+CONF_GOVEE_ENTITY = "govee_entity"
+
+DEFAULT_OPTIONS = {
+    CONF_MIN_MINUTES: 5,
+    CONF_MAX_MINUTES: 10,
+    CONF_CUTOFF_HOUR: 23,
+    CONF_CUTOFF_MINUTE: 0,
+    CONF_MODE: "random",
+    CONF_SPEED_MIN: 75,
+    CONF_SPEED_MAX: 110,
+    CONF_INTENSITY_MIN: 120,
+    CONF_INTENSITY_MAX: 160,
+    CONF_WARM_LOOKS: False,
+    CONF_GOVEE_ENTITY: "",
+}
+
+PLATFORMS = ["button", "sensor"]
