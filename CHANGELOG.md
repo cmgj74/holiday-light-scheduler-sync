@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+
+- Restrict adapted Christmas palettes to red/green/white too, so blue/white palettes cannot reappear through the recipe path.
+
 ## 0.1.6
 
 - Fix adapted looks dropping `start`/`stop` from segments, which caused WLED to collapse the saved 20-zone layout to 1 segment.

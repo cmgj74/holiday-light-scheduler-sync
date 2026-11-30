@@ -317,6 +317,24 @@ STRICT_FESTIVE_IDS = {
 }
 
 
+STRICT_FESTIVE_PALETTES = (
+    "C9", "C9 New", "Candy", "Jul", "★ Peppermint", "★ North Pole",
+)
+
+
+def limit_festive_palettes(recipes: list[dict], holiday_id: str, enabled: bool) -> list[dict]:
+    """Keep adapted Christmas palettes red/green/white when the toggle is on."""
+    if not enabled or holiday_id != "christmas":
+        return recipes
+    allowed = set(STRICT_FESTIVE_PALETTES)
+    limited = []
+    for recipe in recipes:
+        kept = [p for p in recipe.get("palettes", []) if p in allowed]
+        if kept:
+            limited.append({**recipe, "palettes": kept})
+    return limited or recipes
+
+
 def festive_only_looks(looks: list[dict], holiday_id: str, enabled: bool = True) -> list[dict]:
     """Keep only red/green/white Christmas looks when the strict toggle is on."""
     if not enabled or holiday_id != "christmas":
@@ -1257,11 +1275,12 @@ def plan_look(
     holidays = holidays_from_library(library, effective)
     holiday = active_holiday(on_date, holidays, effective)
     hidden = set((settings or {}).get("hiddenLooks") or [])
+    festive = bool(options.get("festive_only", True))
     entries = usable_looks(holiday, hidden)
     entries = festive_only_looks(
         entries,
         holiday["id"] if holiday else "",
-        bool(options.get("festive_only", True)),
+        festive,
     )
 
     snapshot = ensure_saved_layout(effective, snapshot or {}, dry_run=True)
@@ -1309,6 +1328,8 @@ def plan_look(
             recipe_from_look(e, installed, holiday["id"] if holiday else "")
             for e in entries if e.get("effect")
         ] if entries else None
+        if recipes:
+            recipes = limit_festive_palettes(recipes, holiday["id"] if holiday else "", festive)
         speed_min = int(options.get("speed_min", ha.get("speedMin", 75)))
         speed_max = int(options.get("speed_max", ha.get("speedMax", 110)))
         intensity_min = int(options.get("intensity_min", ha.get("intensityMin", 120)))
