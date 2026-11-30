@@ -31,16 +31,18 @@ Add extra WLED hosts under **Secondary WLED hosts** (comma-separated), e.g.
 the same custom palette file, the exact palette ID is copied. Otherwise the
 palette is mapped to the closest built-in palette by color family.
 
-Custom palette files are static. Copy them once with:
+**Auto-sync palette files to secondary WLED hosts** is on by default. On each
+look cycle, the integration compares the main controller's 24 custom palette
+files with each secondary and uploads only the changed ones via WLED's `/upload`
+endpoint. Turn it off to stop copying palette files.
+
+The `scripts/sync_wled_palettes.py` script remains available for a one-time
+manual copy if needed:
 
 ```bash
 python3 scripts/sync_wled_palettes.py --source 192.168.1.230 \
   --target 192.168.1.217 --target 192.168.1.218
 ```
-
-Rerun that only if Eaveglow's palettes change. WLED's own UDP sync can remain on
-for immediate effect/color feedback; the integration's mirror runs after each
-look so the mapped palette wins.
 
 ## Govee bridge
 

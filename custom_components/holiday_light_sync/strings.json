@@ -44,7 +44,8 @@
           "govee_entities": "Additional Govee lights",
           "festive_only": "Festive colors only (red/green/white Christmas)",
           "mirror_hosts": "Secondary WLED hosts (comma-separated)",
-          "mirror_palettes": "Sync palettes to mirrored WLED hosts"
+          "mirror_palettes": "Sync palettes to mirrored WLED hosts",
+          "palette_auto_sync": "Auto-sync palette files to secondary WLED hosts"
         }
       }
     }

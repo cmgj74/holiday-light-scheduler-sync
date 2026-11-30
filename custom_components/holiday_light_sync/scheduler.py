@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 from datetime import datetime, time
@@ -24,6 +25,7 @@ from .const import (
     CONF_MIRROR_HOSTS,
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
+    CONF_PALETTE_AUTO_SYNC,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
@@ -74,6 +76,12 @@ class HolidayLightScheduler:
         self._schedule_next()
 
     async def _interval_arrived(self, _now: datetime) -> None:
+        options = self._options()
+        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
+        if dt_util.now().time() >= cutoff:
+            _LOGGER.info("Cutoff reached; skipping interval look so WLED can stay off")
+            self._schedule_sunset()
+            return
         await self._apply()
         self._schedule_next()
 
@@ -141,6 +149,8 @@ class HolidayLightScheduler:
         sync_palettes = bool(options.get(CONF_MIRROR_PALETTES, True))
         session = async_get_clientsession(self.hass)
         main_base = f"http://{self.coordinator.host}"
+        if options.get(CONF_PALETTE_AUTO_SYNC, True):
+            await self._sync_palette_files(session, hosts, main_base)
         try:
             main_state = await _get_json(session, f"{main_base}/json/state")
         except Exception as err:
@@ -166,7 +176,10 @@ class HolidayLightScheduler:
                     preset_name = preset.get("n")
                     if isinstance(preset_name, str) and preset_name:
                         target_custom[preset_name] = 200 - slot
-                palette_id = choose_palette_id(main_palette, custom_ids, names, target_custom)
+                if main_palette in set(target_custom.values()):
+                    palette_id = main_palette
+                else:
+                    palette_id = choose_palette_id(main_palette, custom_ids, names, target_custom)
                 payload = mirror_payload(main_state, target_info, palette_id, sync_palettes)
                 async with session.post(
                     f"{base}/json/state",
@@ -180,3 +193,46 @@ class HolidayLightScheduler:
                     _LOGGER.info("Mirrored look to %s (palette unchanged)", host)
             except Exception as err:
                 _LOGGER.warning("Mirror failed for %s: %s", host, err)
+
+    async def _sync_palette_files(
+        self, session: aiohttp.ClientSession, hosts: list[str], main_base: str
+    ) -> None:
+        """Copy changed custom palette files from main to secondary controllers."""
+        main_files: dict[int, bytes] = {}
+        for slot in range(24):
+            try:
+                preset = await _get_json(session, f"{main_base}/palette{slot}.json")
+            except Exception:
+                continue
+            if preset.get("n") and preset.get("palette"):
+                main_files[slot] = json.dumps(
+                    preset, sort_keys=True, separators=(",", ":")
+                ).encode()
+        if not main_files:
+            return
+
+        for host in hosts:
+            copied = 0
+            for slot, content in main_files.items():
+                try:
+                    current = await _get_json(session, f"http://{host}/palette{slot}.json")
+                    if json.dumps(current, sort_keys=True, separators=(",", ":")).encode() == content:
+                        continue
+                    form = aiohttp.FormData()
+                    form.add_field(
+                        "data",
+                        content,
+                        filename=f"palette{slot}.json",
+                        content_type="application/json",
+                    )
+                    async with session.post(
+                        f"http://{host}/upload",
+                        data=form,
+                        timeout=aiohttp.ClientTimeout(total=10),
+                    ) as response:
+                        response.raise_for_status()
+                    copied += 1
+                except Exception as err:
+                    _LOGGER.warning("Palette sync slot %s failed for %s: %s", slot, host, err)
+            if copied:
+                _LOGGER.info("Auto-synced %s palette file(s) to %s", copied, host)

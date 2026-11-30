@@ -22,6 +22,7 @@ CONF_GOVEE_ENTITIES = "govee_entities"
 CONF_GOVEE_AUTO = "govee_auto"
 CONF_MIRROR_HOSTS = "mirror_hosts"
 CONF_MIRROR_PALETTES = "mirror_palettes"
+CONF_PALETTE_AUTO_SYNC = "palette_auto_sync"
 CONF_ENABLED = "enabled"
 
 DEFAULT_OPTIONS = {
@@ -42,6 +43,7 @@ DEFAULT_OPTIONS = {
     CONF_GOVEE_AUTO: True,
     CONF_MIRROR_HOSTS: [],
     CONF_MIRROR_PALETTES: True,
+    CONF_PALETTE_AUTO_SYNC: True,
 }
 
 PLATFORMS = ["button", "number", "select", "sensor", "switch"]

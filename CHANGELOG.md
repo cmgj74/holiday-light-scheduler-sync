@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10
+
+- Skip interval look applications once the cutoff time is reached, so WLED's 23:00 off timer is not overridden by a late scheduled look.
+- Add **Auto-sync palette files to secondary WLED hosts** toggle (on by default); uploads only changed palette files on each look cycle.
+
 ## 0.1.9
 
 - Mirror applied looks to any number of secondary WLED controllers listed in the options.

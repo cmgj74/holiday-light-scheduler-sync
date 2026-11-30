@@ -26,6 +26,7 @@ from .const import (
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     CONF_MODE,
+    CONF_PALETTE_AUTO_SYNC,
     CONF_SPEED_MAX,
     CONF_SPEED_MIN,
     CONF_WARM_LOOKS,
@@ -111,6 +112,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 default=", ".join(normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
             ): str,
             vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
+            vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
         }
 
         effects = await self.hass.async_add_executor_job(available_scenes, self.hass, choices)
