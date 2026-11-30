@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Fix options flow on HA 2026.11 by removing deprecated manual `self.config_entry` assignment.
+
 ## 0.1.0
 
 - Initial HACS-ready scaffold.
