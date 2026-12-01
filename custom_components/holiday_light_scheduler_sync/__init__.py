@@ -12,6 +12,7 @@ from .const import DOMAIN, PLATFORMS
 from .coordinator import HolidayLightCoordinator
 from .govee_bridge import GoveeBridge
 from .scheduler import HolidayLightScheduler
+from .twinkly_bridge import TwinklyBridge
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,16 +22,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     scheduler = HolidayLightScheduler(hass, entry, coordinator)
     bridge = GoveeBridge(hass, entry)
+    twinkly_bridge = TwinklyBridge(hass, entry)
     unsub_bridge = hass.bus.async_listen(f"{DOMAIN}_look_applied", bridge.async_handle_event)
+    unsub_twinkly = hass.bus.async_listen(f"{DOMAIN}_look_applied", twinkly_bridge.async_handle_event)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "coordinator": coordinator,
         "scheduler": scheduler,
         "bridge": bridge,
+        "twinkly_bridge": twinkly_bridge,
         "unsub_bridge": unsub_bridge,
+        "unsub_twinkly": unsub_twinkly,
     }
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     scheduler.async_start()
     entry.async_on_unload(unsub_bridge)
+    entry.async_on_unload(unsub_twinkly)
     entry.async_on_unload(scheduler.async_stop)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     _register_service(hass)

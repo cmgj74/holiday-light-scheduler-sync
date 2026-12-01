@@ -85,6 +85,25 @@ until every scene in the season has been used, then the pool reshuffles.
 HA calls `light.turn_on` with the chosen `effect` on every selected/discovered
 light. No Govee lights configured or discovered means the bridge is off.
 
+## Twinkly bridge
+
+In the integration options, enable **Auto-select Twinkly light entities** to
+include all `light.* entities registered by the built-in Twinkly Lights
+integration. Additional lights can also be selected under **Additional Twinkly
+lights**.
+
+Reopen the options form after setting/changing Twinkly entities — the effect
+dropdowns are populated from the combined `effect_list` of those entities
+(movies/music/effects exposed by each Twinkly device).
+
+Choose one or more effects per season (Christmas, Halloween, etc.), or leave
+**normal** as a fallback. On each look application the integration picks an
+effect at random from the selected effects for that season — no effect repeats
+until every effect in the season has been used, then the pool reshuffles.
+HA calls `light.turn_on` with the chosen `effect` on every selected/discovered
+Twinkly light. No Twinkly lights configured or discovered means the bridge is
+off.
+
 ## Install
 
 ### Home Assistant 2026.11 or newer (Marketplace)
@@ -114,7 +133,7 @@ Copy `custom_components/holiday_light_scheduler_sync` from this repo into HA's
 ## Verify
 
 - Press **Apply look (dry run)** — the notification shows the season, mode,
-  summary and which Govee scene would be selected (no lights change).
+  summary and which Govee scene / Twinkly effect would be selected (no lights change).
 - Press **Apply look now** — WLED changes, and the chosen Govee scene fires if
   the bridge is set up.
 - Check the status sensor: `library_source`, `library_version`, `controller_version` and `library_sha` confirm the active look library. After a real Apply, `last_summary`, `last_mode` and `last_season` are populated; a dry run does not set them.

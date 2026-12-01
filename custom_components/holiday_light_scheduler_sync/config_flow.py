@@ -31,6 +31,8 @@ from .const import (
     CONF_PALETTE_AUTO_SYNC,
     CONF_SPEED_MAX,
     CONF_SPEED_MIN,
+    CONF_TWINKLY_AUTO,
+    CONF_TWINKLY_ENTITIES,
     CONF_WARM_LOOKS,
     DEFAULT_HOST,
     DEFAULT_OPTIONS,
@@ -40,6 +42,8 @@ from .const import (
 from .govee_bridge import available_scenes, discover_govee_entities
 from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
 from .mirror import normalise_hosts
+from .twinkly_bridge import discover_twinkly_entities
+from .twinkly_effects import EFFECT_PREFIX, normalise_entities as normalise_twinkly_entities
 
 
 async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
@@ -138,6 +142,8 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_FESTIVE_ONLY, default=current[CONF_FESTIVE_ONLY]): bool,
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): entity_schema,
+            vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
+            vol.Optional(CONF_TWINKLY_ENTITIES): entity_schema,
             vol.Optional(
                 CONF_MIRROR_HOSTS,
                 default=", ".join(normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
@@ -156,4 +162,24 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             if isinstance(value, str):
                 value = [value] if value.strip() else []
             fields[vol.Optional(key, default=value)] = scene_schema
+
+        selected_twinkly = normalise_twinkly_entities(current)
+        discovered_twinkly = discover_twinkly_entities(self.hass)
+        twinkly_choices = sorted(set(selected_twinkly + discovered_twinkly))
+        twinkly_entity_schema = cv.multi_select(twinkly_choices) if twinkly_choices else [str]
+        twinkly_effects_choices: list[str] = []
+        for entity_id in twinkly_choices:
+            state = self.hass.states.get(entity_id)
+            if state:
+                for effect in state.attributes.get("effect_list") or []:
+                    if effect not in twinkly_effects_choices:
+                        twinkly_effects_choices.append(effect)
+        twinkly_effects_choices.sort()
+        twinkly_effect_schema = cv.multi_select(twinkly_effects_choices) if twinkly_effects_choices else [str]
+        for season in SEASONS:
+            key = f"{EFFECT_PREFIX}{season}"
+            value = current.get(key, [])
+            if isinstance(value, str):
+                value = [value] if value.strip() else []
+            fields[vol.Optional(key, default=value)] = twinkly_effect_schema
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))
