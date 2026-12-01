@@ -8,6 +8,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import CONF_TWINKLY_AUTO, DEFAULT_OPTIONS
@@ -17,18 +18,37 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def discover_twinkly_entities(hass: HomeAssistant) -> list[str]:
-    """Find all light entities usable as Twinkly targets.
+    """Find light entities usable as Twinkly targets.
 
-    A Twinkly light may be registered under any integration platform
-    (govee, twinkly, wled, etc.), so we return every light entity and let
-    the user pick which ones to target via the options form.
+    Includes lights whose integration platform is Twinkly or whose device
+    manufacturer is Twinkly. Excludes entities already configured as Govee
+    targets so a light does not appear under both bridges.
     """
     registry = er.async_get(hass)
-    return sorted(
+    device_reg = dr.async_get(hass)
+
+    govee_entities = {
         entity.entity_id
         for entity in registry.entities.values()
-        if entity.domain == "light"
-    )
+        if entity.domain == "light" and "govee" in (entity.platform or "").lower()
+    }
+
+    result: list[str] = []
+    for entity in registry.entities.values():
+        if entity.domain != "light":
+            continue
+        if entity.entity_id in govee_entities:
+            continue
+        platform = (entity.platform or "").lower()
+        if "twinkly" in platform:
+            result.append(entity.entity_id)
+            continue
+        if entity.device_id:
+            device = device_reg.async_get(entity.device_id)
+            if device and "twinkly" in (device.manufacturer or "").lower():
+                result.append(entity.entity_id)
+
+    return sorted(result)
 
 
 def target_entities(hass: HomeAssistant, options: dict[str, Any]) -> list[str]:
