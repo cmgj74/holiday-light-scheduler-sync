@@ -10,6 +10,7 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 
 from .const import (
     CONF_CUTOFF_HOUR,
@@ -165,7 +166,12 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
 
         selected_twinkly = normalise_twinkly_entities(current)
         discovered_twinkly = discover_twinkly_entities(self.hass)
-        twinkly_choices = sorted(set(selected_twinkly + discovered_twinkly))
+        registry = er.async_get(self.hass)
+        twinkly_choices = sorted({
+            e for e in set(selected_twinkly + discovered_twinkly)
+            if not (e in registry.entities
+                    and "govee" in (registry.entities[e].platform or "").lower())
+        })
         twinkly_entity_schema = cv.multi_select(twinkly_choices) if twinkly_choices else [str]
         twinkly_effects_choices: list[str] = []
         for entity_id in twinkly_choices:
