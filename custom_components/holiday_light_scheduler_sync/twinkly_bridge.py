@@ -17,12 +17,17 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def discover_twinkly_entities(hass: HomeAssistant) -> list[str]:
-    """Find light entities registered by the Twinkly integration."""
+    """Find all light entities usable as Twinkly targets.
+
+    A Twinkly light may be registered under any integration platform
+    (govee, twinkly, wled, etc.), so we return every light entity and let
+    the user pick which ones to target via the options form.
+    """
     registry = er.async_get(hass)
     return sorted(
         entity.entity_id
         for entity in registry.entities.values()
-        if entity.domain == "light" and "twinkly" in (entity.platform or "").lower()
+        if entity.domain == "light"
     )
 
 
