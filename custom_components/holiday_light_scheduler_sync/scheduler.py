@@ -65,6 +65,11 @@ class HolidayLightScheduler:
     def _options(self) -> dict[str, Any]:
         return {**DEFAULT_OPTIONS, **self.entry.options}
 
+    @property
+    def enabled(self) -> bool:
+        """Whether the scheduler is currently enabled (runtime state)."""
+        return self._enabled
+
     def _past_cutoff(self) -> bool:
         options = self._options()
         cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))

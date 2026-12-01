@@ -10,6 +10,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_ENABLED, CONF_WARM_LOOKS, DEFAULT_OPTIONS, DOMAIN
 from .coordinator import HolidayLightCoordinator
+from .scheduler import HolidayLightScheduler
 
 SWITCHES = [
     (CONF_ENABLED, "Scheduler enabled"),
@@ -18,25 +19,41 @@ SWITCHES = [
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    coordinator: HolidayLightCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    runtime = hass.data[DOMAIN][entry.entry_id]
+    coordinator: HolidayLightCoordinator = runtime["coordinator"]
+    scheduler: HolidayLightScheduler = runtime["scheduler"]
     async_add_entities([
-        HlsSwitch(coordinator, entry, key, name) for key, name in SWITCHES
+        HlsSwitch(coordinator, entry, scheduler, key, name) for key, name in SWITCHES
     ])
 
 
 class HlsSwitch(CoordinatorEntity[HolidayLightCoordinator], SwitchEntity):
     """A boolean option."""
 
-    def __init__(self, coordinator, entry, key, name) -> None:
+    def __init__(
+        self,
+        coordinator,
+        entry,
+        scheduler: HolidayLightScheduler,
+        key: str,
+        name: str,
+    ) -> None:
         super().__init__(coordinator)
         self._entry = entry
+        self._scheduler = scheduler
         self._key = key
         self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_switch_{key}"
 
     @property
     def is_on(self) -> bool:
-        return bool({**DEFAULT_OPTIONS, **self._entry.options}.get(self._key, DEFAULT_OPTIONS[self._key]))
+        if self._key == CONF_ENABLED:
+            return self._scheduler.enabled
+        return bool(
+            {**DEFAULT_OPTIONS, **self._entry.options}.get(
+                self._key, DEFAULT_OPTIONS[self._key]
+            )
+        )
 
     async def _set(self, value: bool) -> None:
         options = dict(self._entry.options)
@@ -44,7 +61,15 @@ class HlsSwitch(CoordinatorEntity[HolidayLightCoordinator], SwitchEntity):
         await self.hass.config_entries.async_update_entry(self._entry, options=options)
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self._set(True)
+        if self._key == CONF_ENABLED:
+            self._scheduler.async_start()
+        else:
+            await self._set(True)
+        self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self._set(False)
+        if self._key == CONF_ENABLED:
+            self._scheduler.async_stop()
+        else:
+            await self._set(False)
+        self.async_write_ha_state()

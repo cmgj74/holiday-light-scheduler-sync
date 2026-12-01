@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10
+
+- Align the **Scheduler enabled** switch with the scheduler runtime state so it reflects whether the schedule is actually running. Toggling it now starts/stops the scheduler directly instead of writing options (which reloaded the integration). The switch shows On while schedules are being applied and Off once stopped.
+
 ## 0.3.9
 
 - Fix **Stop schedule** so it actually stops the automatic schedule and does not reschedule looks after being pressed. The scheduler now tracks a runtime enabled flag; `Stop` clears it and `_schedule_next()` refuses to reschedule once stopped.
