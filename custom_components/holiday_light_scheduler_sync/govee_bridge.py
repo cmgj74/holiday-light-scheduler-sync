@@ -14,7 +14,7 @@ from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_GOVEE_AUTO, DEFAULT_OPTIONS
+from .const import CONF_GOVEE_AUTO, CONF_GOVEE_ENTITIES, DEFAULT_OPTIONS
 from .govee_scenes import normalise_entities, scenes_for_season
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,6 +70,9 @@ def available_scenes(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
 def target_entities(hass: HomeAssistant, options: dict[str, Any]) -> list[str]:
     """Combine manually selected and auto-discovered Govee lights."""
     result = normalise_entities(options)
+    if CONF_GOVEE_ENTITIES in options:
+        # User explicitly configured the entity list; respect it exactly.
+        return result
     if options.get(CONF_GOVEE_AUTO, True):
         for entity_id in discover_govee_entities(hass):
             if entity_id not in result:

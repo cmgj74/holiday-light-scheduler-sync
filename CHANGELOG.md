@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+
+- Fix Twinkly and Govee lights turning on despite being unchecked in the options. When an entity list is explicitly configured, it is now respected exactly instead of being overridden by auto-discovery. Auto-discovery only runs when no entity list has been configured yet.
+
 ## 0.3.10
 
 - Align the **Scheduler enabled** switch with the scheduler runtime state so it reflects whether the schedule is actually running. Toggling it now starts/stops the scheduler directly instead of writing options (which reloaded the integration). The switch shows On while schedules are being applied and Off once stopped.
