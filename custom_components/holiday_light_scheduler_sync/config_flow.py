@@ -125,8 +125,22 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         number = lambda key, lo, hi: vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
         selected = normalise_entities(current)
         discovered = discover_govee_entities(self.hass)
-        choices = sorted(set(selected + discovered))
-        entity_schema = cv.multi_select(choices) if choices else [str]
+        govee_choices = sorted(set(selected + discovered))
+        govee_entity_schema = cv.multi_select(govee_choices) if govee_choices else [str]
+
+        # Twinkly entity choices: exclude anything configured under Govee
+        selected_twinkly = normalise_twinkly_entities(current)
+        discovered_twinkly = discover_twinkly_entities(self.hass)
+        registry = er.async_get(self.hass)
+        govee_entities = set(current.get(CONF_GOVEE_ENTITIES, []))
+        govee_entities.update(discover_govee_entities(self.hass))
+        twinkly_choices = sorted({
+            e for e in set(selected_twinkly + discovered_twinkly)
+            if e not in govee_entities
+            and not (e in registry.entities
+                     and "govee" in (registry.entities[e].platform or "").lower())
+        })
+        twinkly_entity_schema = cv.multi_select(twinkly_choices) if twinkly_choices else [str]
 
         fields = {
             vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
@@ -142,9 +156,9 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_WARM_LOOKS, default=current[CONF_WARM_LOOKS]): bool,
             vol.Required(CONF_FESTIVE_ONLY, default=current[CONF_FESTIVE_ONLY]): bool,
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
-            vol.Optional(CONF_GOVEE_ENTITIES, default=selected): entity_schema,
+            vol.Optional(CONF_GOVEE_ENTITIES, default=selected): govee_entity_schema,
             vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
-            vol.Optional(CONF_TWINKLY_ENTITIES): entity_schema,
+            vol.Optional(CONF_TWINKLY_ENTITIES): twinkly_entity_schema,
             vol.Optional(
                 CONF_MIRROR_HOSTS,
                 default=", ".join(normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
@@ -155,7 +169,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
         }
 
-        effects = await self.hass.async_add_executor_job(available_scenes, self.hass, choices)
+        effects = await self.hass.async_add_executor_job(available_scenes, self.hass, govee_choices)
         scene_schema = cv.multi_select(effects) if effects else [str]
         for season in SEASONS:
             key = f"{SCENE_PREFIX}{season}"
@@ -163,16 +177,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             if isinstance(value, str):
                 value = [value] if value.strip() else []
             fields[vol.Optional(key, default=value)] = scene_schema
-
-        selected_twinkly = normalise_twinkly_entities(current)
-        discovered_twinkly = discover_twinkly_entities(self.hass)
-        registry = er.async_get(self.hass)
-        twinkly_choices = sorted({
-            e for e in set(selected_twinkly + discovered_twinkly)
-            if not (e in registry.entities
-                    and "govee" in (registry.entities[e].platform or "").lower())
-        })
-        twinkly_entity_schema = cv.multi_select(twinkly_choices) if twinkly_choices else [str]
         twinkly_effects_choices: list[str] = []
         for entity_id in twinkly_choices:
             state = self.hass.states.get(entity_id)
