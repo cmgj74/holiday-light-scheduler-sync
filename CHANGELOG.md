@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+- Fix **Stop schedule** so it actually stops the automatic schedule and does not reschedule looks after being pressed. The scheduler now tracks a runtime enabled flag; `Stop` clears it and `_schedule_next()` refuses to reschedule once stopped.
+
 ## 0.2.1
 
 - Rename the integration display name to **Holiday Light Scheduler & Sync** so the built-in scheduler is discoverable. The internal domain, folder and entity IDs remain `holiday_light_sync`.

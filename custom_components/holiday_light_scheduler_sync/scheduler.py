@@ -44,13 +44,16 @@ class HolidayLightScheduler:
         self.coordinator = coordinator
         self.last_result: dict[str, Any] | None = None
         self._unsub: CALLBACK_TYPE | None = None
+        self._enabled = bool(
+            self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
+        )
 
     def async_start(self) -> None:
-        if not self._options()[CONF_ENABLED]:
-            return
+        self._enabled = True
         self._schedule_sunset()
 
     def async_stop(self) -> None:
+        self._enabled = False
         if self._unsub:
             self._unsub()
             self._unsub = None
@@ -102,9 +105,9 @@ class HolidayLightScheduler:
         self._schedule_next()
 
     def _schedule_next(self) -> None:
-        options = self._options()
-        if not options[CONF_ENABLED]:
+        if not self._enabled:
             return
+        options = self._options()
         cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
         now = dt_util.now()
         if now.time() >= cutoff:
