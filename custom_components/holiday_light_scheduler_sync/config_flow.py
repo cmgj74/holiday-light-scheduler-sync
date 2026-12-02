@@ -190,7 +190,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 CONF_MODE,
                 default=current[CONF_MODE],
-                description="How looks are chosen from the library: random, exact, or adapted.",
+                description="How looks are chosen from the library: random (any look), exact (specific look), or adapted (library look adjusted to your lights).",
             ): vol.In(["random", "exact", "adapted"]),
             vol.Required(CONF_SPEED_MIN, default=current[CONF_SPEED_MIN]): number(CONF_SPEED_MIN, 1, 255),
             vol.Required(CONF_SPEED_MAX, default=current[CONF_SPEED_MAX]): number(CONF_SPEED_MAX, 1, 255),
@@ -201,7 +201,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 CONF_LOOK_MODE,
                 default=current[CONF_LOOK_MODE],
-                description="How looks are applied: random (library effects), static (solid colors from palette, WLED only), variegated (mixed colors per LED, WLED only), or mix (chooses random or static each cycle).",
+                description="How looks are applied to your lights: random (library effects), static (solid palette colors, WLED only), variegated (mixed palette colors per LED, WLED only), or mix (random or static each cycle).",
             ): vol.In(["random", "static", "mix", "variegated"]),
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): govee_entity_schema,

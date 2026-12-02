@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.17||
+- Make look mode labels self-descriptive: "Look selection mode — how looks are chosen from the library" and "Look application mode — how looks are applied to your lights"
+- Expand per-field descriptions so each mode explains what it does (random/exact/adapted, random/static/variegated/mix)
+
 ## 0.3.16||
 - Add variegated look application mode: mixed colors per LED across all lights on the WLED controller, drawn from the season's static color palette. Each LED gets its own 1-LED sub-segment with a random palette color.
 - Look application mode options now: random, static, variegated, mix.
