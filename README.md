@@ -26,30 +26,41 @@ mode and their ranges are editable in the integration options. **Apply look now*
 and **Apply look (dry run)** remain available manually at any time, including
 after cutoff.
 
-## Look library source
+## Look modes
 
-Each config entry has its own **Look library source**:
+Three look modes are available in the integration options:
 
-- **auto** — default; reads the controller's Eaveglow-Web version and fetches that tag's `library.json` from GitHub when it differs from the bundled snapshot
-- **bundled** — uses `library.json` shipped with the integration
-- **controller** — fetches `/eaveglow-library.json` from the controller if you publish it
-- **url** — fetches a JSON library from a custom URL
+- **random** (default) — picks a random look from the library each cycle, exactly as before.
+- **static** — applies solid static colors only (no effects) to the WLED controller. Each segment gets one color drawn from that season's static color palette.
+- **mix** — each look cycle randomly chooses between random and static.
 
-The status sensor shows `library_source`, `library_version`, `controller_version` and `library_sha` so you can confirm which snapshot is active.
+Static colors mode is **WLED-only**: the Govee, Hue, and Twinkly bridges skip static colors events entirely, so static looks only affect WLED controllers and their mirrors.
 
-GitHub fetches are cached per version for the life of the config entry. If GitHub is unreachable or the tag is missing, auto mode falls back to the bundled library.
+## Static color palettes
 
-## Christmas colors
+Each season has its own static color palette, entered as semicolon-separated RGB triplets, e.g. `255,0,0;0,128,0;255,255,255`:
 
-**Festive colors only (red/green/white Christmas)** is on by default. It keeps
-palettes that contain **red+green or red+white** — blue and other colors are
-allowed as accents. Turn it off in the integration options if you want any
-Christmas palette, including blue/white-only winter looks.
+| Season | Default palette |
+|--------|-----------------|
+| Christmas | 255,0,0;0,128,0;212,175,55;255,255,255;255,140,0;128,0,128 |
+| Halloween | 255,140,0;128,0,128;0,0,0;255,215,0 |
+| Thanksgiving | 255,140,0;139,69,19;255,215,0;160,82,45 |
+| Valentine's Day | 255,0,0;255,192,203;255,20,147;0,0,0 |
+| Normal | 255,255,255;255,255,200;200,200,255 |
+
+These palettes feed static colors mode and per-LED mirror mode.
 
 ## Secondary WLED controllers
 
 Add extra WLED hosts under **Secondary WLED hosts** (comma-separated), e.g.
 `192.168.1.217, 192.168.1.218`. Every applied look is mirrored to all of them.
+
+Each mirror host runs in one of two modes:
+
+- **copy** (default) — mirrors the main controller's full WLED state to the secondary.
+- **per_led** — each LED on the secondary gets one random solid color from the season's static palette, set via individual WLED segments. The integration reads the target's LED count from `/json/info` and writes each LED via `/json/state`.
+
+Mirror hosts default to copy mode; per_led is opt-in per host.
 
 **Sync palettes to mirrored WLED hosts** is on by default. If a secondary has
 the same custom palette file, the exact palette ID is copied. Otherwise the
@@ -67,6 +78,39 @@ manual copy if needed:
 python3 scripts/sync_wled_palettes.py --source 192.168.1.230 \
   --target 192.168.1.217 --target 192.168.1.218
 ```
+
+## Hue bridge
+
+In the integration options, enable **Auto-discover Hue light entities** to include
+all `light.*` entities registered by the Hue integration. Additional lights can
+also be selected under **Additional Hue lights**.
+
+Choose one or more effects per season (Christmas, Halloween, etc.), or leave
+**normal** as a fallback. On each look application the integration picks an
+effect at random from the selected effects for that season — no effect repeats
+until every effect in the season has been used, then the pool reshuffles.
+HA calls `light.turn_on` with the chosen `effect` on every selected/discovered
+Hue light. No Hue lights configured or discovered means the bridge is off.
+
+Hue is skipped for static colors mode — static colors is WLED-only.
+
+## Look library source
+
+- **auto** — default; reads the controller's Eaveglow-Web version and fetches that tag's `library.json` from GitHub when it differs from the bundled snapshot
+- **bundled** — uses `library.json` shipped with the integration
+- **controller** — fetches `/eaveglow-library.json` from the controller if you publish it
+- **url** — fetches a JSON library from a custom URL
+
+The status sensor shows `library_source`, `library_version`, `controller_version` and `library_sha` so you can confirm which snapshot is active.
+
+GitHub fetches are cached per version for the life of the config entry. If GitHub is unreachable or the tag is missing, auto mode falls back to the bundled library.
+
+## Christmas colors
+
+**Festive colors only (red/green/white Christmas)** is on by default. It keeps
+palettes that contain **red+green or red+white** — blue and other colors are
+allowed as accents. Turn it off in the integration options if you want any
+Christmas palette, including blue/white-only winter looks.
 
 ## Govee bridge
 

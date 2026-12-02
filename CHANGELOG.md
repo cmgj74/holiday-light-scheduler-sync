@@ -1,5 +1,11 @@
 # Changelog
-|
+||
+## 0.3.14||
+- Add look modes: random/static/mix — mix randomly chooses between random and static per look cycle
+- Add static colors mode: WLED-only solid colors from per-season static color palettes (semicolon-separated RGB triplets). Govee/Hue/Twinkly bridges skip static colors events.
+- Add per-LED mirror mode for secondary WLED hosts: reads target LED count via /json/info, sets each LED to a random static palette color via /json/state segments. Mirror hosts are dict entries {host, mode}; plain strings default to copy mode.
+- Fix valentine -> valentines static palette key so Valentine's Day palette matches the season key used everywhere else.
+||
 ## 0.3.13
 |
 - Fix Hue discovery so individual Hue lights (not just groups) are found. Changed platform match from exact `== "hue"` to case-insensitive substring `"hue" in platform`, matching the Govee discovery pattern.
