@@ -317,8 +317,12 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         if hue_entity_schema is not None:
             fields[vol.Optional(CONF_HUE_ENTITIES)] = hue_entity_schema
             conditional_keys.add(CONF_HUE_ENTITIES)
-        # Mirror / per-LED host checkboxes: discovered WLED instances from HA.
+        # Mirror / per-LED host checkboxes: discovered WLED instances from HA,
+        # excluding the main controller host so it doesn't appear as its own mirror target.
         wled_hosts = discover_wled_hosts(self.hass)
+        main_host = str(self.config_entry.data.get(CONF_HOST, "")).strip()
+        if main_host:
+            wled_hosts = [h for h in wled_hosts if h != main_host]
         wled_schema = cv.multi_select(wled_hosts) if wled_hosts else None
         current_mirror = [
             h["host"]
