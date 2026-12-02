@@ -196,6 +196,11 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
         if user_input is not None:
             user_input = dict(user_input)
+            # HA drops optional fields not in the schema from the submission.
+            # Preserve existing values for any field not present in user_input.
+            for key, val in current.items():
+                if key not in user_input:
+                    user_input[key] = val
             # Split mirror hosts into copy mode and per_led mode lists.
             # Backward compatible: old entries may use "host:per_led" suffix.
             # HA may drop empty optional fields from the form submission, so
