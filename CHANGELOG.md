@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.25||
+- Test release to verify GitHub/HACS release indexing
 ## 0.3.24||
 - Add Hue scenes support per season: per-season Hue scene multi-select dropdowns in config flow; HueBridge applies configured Hue scene (`scene.turn_on`) before falling back to Hue effect for each season; new `hue_scenes.py` helper and `tests/test_hue_scenes.py` (7 tests)
 ## 0.3.23||
