@@ -11,14 +11,28 @@ except ImportError:  # standalone unit tests
     from compiler import HOLIDAY_PALETTES, PALETTE_STOPS, color_kind, stops_for
 
 
-def normalise_hosts(value: Any) -> list[str]:
-    """Accept a list or a comma/space separated string of WLED hosts."""
+def normalise_hosts(value: Any) -> list[dict[str, Any]]:
+    """Accept a list or comma/space separated string of WLED hosts.
+
+    Each host can be a plain string (backward compatible, mode "copy") or a
+    dict with keys ``host`` and optional ``mode`` ("copy" or "per_led").
+    Returns a list of {"host": str, "mode": str} dicts.
+    """
     raw = value if isinstance(value, (list, tuple, set)) else str(value or "").replace(",", " ").split()
-    result: list[str] = []
+    result: list[dict[str, Any]] = []
     for host in raw:
-        host = re.sub(r"^https?://", "", str(host or "").strip().rstrip("/"))
-        if host and host not in result:
-            result.append(host)
+        if isinstance(host, dict):
+            h = str(host.get("host", "")).strip()
+        else:
+            h = re.sub(r"^https?://", "", str(host or "").strip().rstrip("/"))
+        if not h:
+            continue
+        mode = host.get("mode", "copy") if isinstance(host, dict) else "copy"
+        if mode not in ("copy", "per_led"):
+            mode = "copy"
+        entry = {"host": h, "mode": mode}
+        if entry not in result:
+            result.append(entry)
     return result
 
 

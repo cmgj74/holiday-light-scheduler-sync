@@ -65,6 +65,10 @@ class HueBridge:
         if not entity_ids:
             return
 
+        # Static colors mode is WLED-only; skip bridge effects.
+        if event.data.get("static_colors"):
+            return
+
         season = event.data.get("season", "normal")
         effect = effect_for_season(options, season)
         if not effect:

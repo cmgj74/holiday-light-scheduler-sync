@@ -1392,5 +1392,59 @@ def plan_look(
     }
 
 
+def plan_static_colors(
+    snapshot: dict,
+    holiday_id: str,
+    palettes: dict[str, list[list[int]]],
+    *,
+    options: dict | None = None,
+) -> dict:
+    """Build a static-holiday-color WLED payload: solid colors only, no effects.
+
+    Each segment gets a random solid color from the active holiday's palette.
+    Returns a dict shaped like plan_look()'s return so the scheduler can
+    handle both uniformly.
+    """
+    options = options or {}
+    rng = random.Random()
+
+    state = (snapshot or {}).get("state", {})
+    segments = state.get("seg", [])
+
+    palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
+    if not palette:
+        palette = [[255, 255, 255]]
+
+    colors: list[list[int]] = []
+    updates: list[dict] = []
+    for seg in segments:
+        color = list(rng.choice(palette))
+        colors.append(color)
+        updates.append(
+            {
+                "id": seg.get("id"),
+                "start": seg.get("start", 0),
+                "stop": seg.get("stop", 0),
+                "len": seg.get("len", 0),
+                "fx": 0,
+                "col": [color],
+                "bri": 255,
+                "on": True,
+            }
+        )
+
+    payload = {"on": True, "bri": 255, "seg": updates}
+    summary = f"static colors ({holiday_id})"
+
+    return {
+        "season": holiday_id,
+        "mode": "static_colors",
+        "summary": summary,
+        "payload": payload,
+        "colors": colors,
+        "snapshot": snapshot,
+    }
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

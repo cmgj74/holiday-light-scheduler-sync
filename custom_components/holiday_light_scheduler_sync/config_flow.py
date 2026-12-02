@@ -26,6 +26,7 @@ from .const import (
     CONF_INTENSITY_MIN,
     CONF_LIBRARY_SOURCE,
     CONF_LIBRARY_URL,
+    CONF_LOOK_MODE,
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
     CONF_MIRROR_PALETTES,
@@ -34,6 +35,7 @@ from .const import (
     CONF_PALETTE_AUTO_SYNC,
     CONF_SPEED_MAX,
     CONF_SPEED_MIN,
+    CONF_STATIC_COLORS_PAL,
     CONF_TWINKLY_AUTO,
     CONF_TWINKLY_ENTITIES,
     CONF_WARM_LOOKS,
@@ -127,6 +129,22 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             user_input = dict(user_input)
             user_input[CONF_MIRROR_HOSTS] = normalise_hosts(user_input.get(CONF_MIRROR_HOSTS))
+            # Build static color palettes dict from per-season text fields
+            palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
+            for season in SEASONS:
+                key = f"{CONF_STATIC_COLORS_PAL}_{season}"
+                raw = user_input.pop(key, "")
+                colors = []
+                for triplet in str(raw).split(";"):
+                    triplet = triplet.strip()
+                    if not triplet:
+                        continue
+                    parts = [int(p.strip()) for p in triplet.split(",") if p.strip()]
+                    if len(parts) == 3:
+                        colors.append([max(0, min(255, p)) for p in parts])
+                if colors:
+                    palettes[season] = colors
+            user_input[CONF_STATIC_COLORS_PAL] = palettes
             return self.async_create_entry(title="", data=user_input)
 
         number = lambda key, lo, hi: vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
@@ -176,6 +194,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_INTENSITY_MAX, default=current[CONF_INTENSITY_MAX]): number(CONF_INTENSITY_MAX, 1, 255),
             vol.Required(CONF_WARM_LOOKS, default=current[CONF_WARM_LOOKS]): bool,
             vol.Required(CONF_FESTIVE_ONLY, default=current[CONF_FESTIVE_ONLY]): bool,
+            vol.Required(CONF_LOOK_MODE, default=current[CONF_LOOK_MODE]): vol.In(["random", "static", "mix"]),
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): govee_entity_schema,
             vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
@@ -184,7 +203,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_HUE_ENTITIES): hue_entity_schema,
             vol.Optional(
                 CONF_MIRROR_HOSTS,
-                default=", ".join(normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
+                default=", ".join(h["host"] for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
             ): str,
             vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
             vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
@@ -231,4 +250,13 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             if isinstance(value, str):
                 value = [value] if value.strip() else []
             fields[vol.Optional(key, default=value)] = hue_effect_schema
+
+        # Static color palette per season: text field "r,g,b;r,g,b;..."
+        for season in SEASONS:
+            key = f"{CONF_STATIC_COLORS_PAL}_{season}"
+            palettes = current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
+            colors = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
+            default = ";".join(",".join(str(c) for c in color) for color in colors)
+            fields[vol.Optional(key, default=default)] = str
+
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

@@ -16,16 +16,18 @@ from homeassistant.helpers.event import async_call_later, async_track_point_in_u
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
-from .compiler import load_palette_stops, plan_look
+from .compiler import load_palette_stops, plan_look, plan_static_colors
 from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
     CONF_ENABLED,
+    CONF_LOOK_MODE,
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     CONF_PALETTE_AUTO_SYNC,
+    CONF_STATIC_COLORS_PAL,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
@@ -135,16 +137,47 @@ class HolidayLightScheduler:
             return self.last_result or {"skipped": "cutoff"}
         await self.coordinator.async_request_refresh()
         data = self.coordinator.data or {}
-        result = plan_look(
-            data.get("settings", {}),
-            data.get("library", {}),
-            data.get("snapshot", {}),
-            data.get("effects", []),
-            data.get("palettes", []),
-            data.get("fxdata", []),
-            options=self._options(),
-            custom_palette_ids=data.get("custom_palette_ids", {}),
-        )
+        options = self._options()
+        look_mode = options.get(CONF_LOOK_MODE, DEFAULT_OPTIONS[CONF_LOOK_MODE])
+        rng = random.Random()
+
+        if look_mode == "static":
+            result = plan_static_colors(
+                data.get("snapshot", {}),
+                data.get("season", "normal"),
+                options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                options=options,
+            )
+        elif look_mode == "mix":
+            result = rng.choice([
+                plan_look(
+                    data.get("settings", {}),
+                    data.get("library", {}),
+                    data.get("snapshot", {}),
+                    data.get("effects", []),
+                    data.get("palettes", []),
+                    data.get("fxdata", []),
+                    options=options,
+                    custom_palette_ids=data.get("custom_palette_ids", {}),
+                ),
+                plan_static_colors(
+                    data.get("snapshot", {}),
+                    data.get("season", "normal"),
+                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                    options=options,
+                ),
+            ])
+        else:
+            result = plan_look(
+                data.get("settings", {}),
+                data.get("library", {}),
+                data.get("snapshot", {}),
+                data.get("effects", []),
+                data.get("palettes", []),
+                data.get("fxdata", []),
+                options=options,
+                custom_palette_ids=data.get("custom_palette_ids", {}),
+            )
         self.last_result = result
         session = async_get_clientsession(self.hass)
         url = f"http://{self.coordinator.host}/json/state"
@@ -162,6 +195,8 @@ class HolidayLightScheduler:
                 "mode": result["mode"],
                 "season": result["season"],
                 "host": self.coordinator.host,
+                "static_colors": result.get("mode") == "static_colors",
+                "colors": result.get("colors", []),
             },
         )
         _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
@@ -177,7 +212,7 @@ class HolidayLightScheduler:
         session = async_get_clientsession(self.hass)
         main_base = f"http://{self.coordinator.host}"
         if options.get(CONF_PALETTE_AUTO_SYNC, True):
-            await self._sync_palette_files(session, hosts, main_base)
+            await self._sync_palette_files(session, [h["host"] for h in hosts], main_base)
         try:
             main_state = await _get_json(session, f"{main_base}/json/state")
         except Exception as err:
@@ -188,10 +223,17 @@ class HolidayLightScheduler:
         main_palette = int(segment.get("pal") or 0)
         custom_ids = data.get("custom_palette_ids", {})
 
-        for host in hosts:
+        for host_entry in hosts:
+            host = host_entry["host"]
+            mode = host_entry.get("mode", "copy")
             try:
                 base = f"http://{host}"
                 target_info = await _get_json(session, f"{base}/json/info")
+
+                if mode == "per_led":
+                    await self._mirror_per_led(session, base, target_info, options, data)
+                    continue
+
                 target_palettes = await _get_json(session, f"{base}/json/palettes")
                 names = [str(name) for name in target_palettes if isinstance(name, str)]
                 target_custom: dict[str, int] = {}
@@ -220,6 +262,48 @@ class HolidayLightScheduler:
                     _LOGGER.info("Mirrored look to %s (palette unchanged)", host)
             except Exception as err:
                 _LOGGER.warning("Mirror failed for %s: %s", host, err)
+
+    async def _mirror_per_led(
+        self,
+        session: aiohttp.ClientSession,
+        base: str,
+        target_info: dict,
+        options: dict,
+        data: dict,
+    ) -> None:
+        """Set each LED on a per-LED mirror host to a random holiday color."""
+        led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
+        palettes = options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
+        season = data.get("season", "normal")
+        palette = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
+        if not palette:
+            palette = [[255, 255, 255]]
+        rng = random.Random()
+
+        segments = []
+        for i in range(led_count):
+            color = list(rng.choice(palette))
+            segments.append(
+                {
+                    "id": i,
+                    "start": i,
+                    "stop": i + 1,
+                    "len": 1,
+                    "fx": 0,
+                    "col": [color],
+                    "bri": 255,
+                    "on": True,
+                }
+            )
+
+        payload = {"on": True, "bri": 255, "seg": segments}
+        async with session.post(
+            f"{base}/json/state",
+            json=payload,
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as response:
+            response.raise_for_status()
+        _LOGGER.info("Mirrored per-LED static colors to %s (%d LEDs)", base.split("//")[-1], led_count)
 
     async def _sync_palette_files(
         self, session: aiohttp.ClientSession, hosts: list[str], main_base: str

@@ -32,6 +32,8 @@ CONF_PALETTE_AUTO_SYNC = "palette_auto_sync"
 CONF_LIBRARY_SOURCE = "library_source"
 CONF_LIBRARY_URL = "library_url"
 CONF_ENABLED = "enabled"
+CONF_LOOK_MODE = "look_mode"
+CONF_STATIC_COLORS_PAL = "static_colors_palettes"
 
 LIBRARY_SOURCE_BUNDLED = "bundled"
 LIBRARY_SOURCE_CONTROLLER = "controller"
@@ -71,6 +73,14 @@ DEFAULT_OPTIONS = {
     CONF_PALETTE_AUTO_SYNC: True,
     CONF_LIBRARY_SOURCE: LIBRARY_SOURCE_AUTO,
     CONF_LIBRARY_URL: "",
+    CONF_LOOK_MODE: "random",
+    CONF_STATIC_COLORS_PAL: {
+        "christmas": [[255, 0, 0], [0, 128, 0], [212, 175, 55], [255, 255, 255], [255, 140, 0], [128, 0, 128]],
+        "halloween": [[255, 140, 0], [128, 0, 128], [0, 0, 0], [255, 215, 0]],
+        "thanksgiving": [[255, 140, 0], [139, 69, 19], [255, 215, 0], [160, 82, 45]],
+        "valentines": [[255, 0, 0], [255, 192, 203], [255, 20, 147], [0, 0, 0]],
+        "normal": [[255, 255, 255], [255, 255, 200], [200, 200, 255]],
+    },
 }
 
 PLATFORMS = ["button", "number", "select", "sensor", "switch"]

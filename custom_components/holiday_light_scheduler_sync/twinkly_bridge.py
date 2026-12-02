@@ -64,6 +64,10 @@ class TwinklyBridge:
         if not entities:
             return
 
+        # Static colors mode is WLED-only; skip bridge effects.
+        if event.data.get("static_colors"):
+            return
+
         season = str(event.data.get("season") or "normal")
         effects = effects_for_season(options, season)
         if not effects:

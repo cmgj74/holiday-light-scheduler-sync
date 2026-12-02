@@ -29,13 +29,28 @@ class NormaliseHostsTests(unittest.TestCase):
     def test_splits_commas_and_schemes(self):
         self.assertEqual(
             m.normalise_hosts("http://192.168.1.217/, 192.168.1.218"),
-            ["192.168.1.217", "192.168.1.218"],
+            [
+                {"host": "192.168.1.217", "mode": "copy"},
+                {"host": "192.168.1.218", "mode": "copy"},
+            ],
         )
 
     def test_accepts_list_and_dedupes(self):
         self.assertEqual(
             m.normalise_hosts(["192.168.1.217", "192.168.1.217"]),
-            ["192.168.1.217"],
+            [{"host": "192.168.1.217", "mode": "copy"}],
+        )
+
+    def test_dict_form_with_mode(self):
+        self.assertEqual(
+            m.normalise_hosts([{"host": "192.168.1.217", "mode": "per_led"}]),
+            [{"host": "192.168.1.217", "mode": "per_led"}],
+        )
+
+    def test_defaults_unknown_mode_to_copy(self):
+        self.assertEqual(
+            m.normalise_hosts([{"host": "192.168.1.217", "mode": "bogus"}]),
+            [{"host": "192.168.1.217", "mode": "copy"}],
         )
 
 
