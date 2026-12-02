@@ -45,6 +45,16 @@ def normalise_hosts(value: Any) -> list[dict[str, Any]]:
     return result
 
 
+def discover_wled_hosts(hass) -> list[str]:
+    """Discover WLED host IPs from WLED config entries in Home Assistant."""
+    hosts: list[str] = []
+    for entry in hass.config_entries.async_entries("wled"):
+        host = entry.data.get("host")
+        if host:
+            hosts.append(str(host))
+    return sorted(set(hosts))
+
+
 def color_distance(left: list[int], right: list[int]) -> float:
     """Euclidean distance between two RGB stops."""
     return sum((int(left[i]) - int(right[i])) ** 2 for i in range(3)) ** 0.5

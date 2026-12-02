@@ -57,7 +57,7 @@ from .hue_effects import (
     normalise_entities as normalise_hue_entities,
 )
 from .hue_scenes import HUE_SCENE_PREFIX
-from .mirror import normalise_hosts
+from .mirror import discover_wled_hosts, normalise_hosts
 
 # Common color names mapped to RGB — lets users type "red;green;blue" instead of
 # "255,0,0;0,255,0;0,0,255" in the static color palette fields.
@@ -209,26 +209,23 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             for key in conditional_keys:
                 if key not in user_input:
                     user_input[key] = current.get(key)
-            # Split mirror hosts into copy mode and per_led mode lists.
-            # Backward compatible: old entries may use "host:per_led" suffix.
-            # HA may drop empty optional fields from the form submission, so
-            # explicitly handle cleared/empty values to ensure they persist.
-            mirror_raw = user_input.get(CONF_MIRROR_HOSTS, "")
-            if not mirror_raw:
+            # Mirror hosts: multi_select returns a list of selected host strings.
+            # HA drops empty optional fields from the submission, so handle cleared.
+            mirror_selected = user_input.get(CONF_MIRROR_HOSTS, [])
+            if not mirror_selected:
                 user_input[CONF_MIRROR_HOSTS] = []
             else:
-                copy_hosts = normalise_hosts(mirror_raw)
                 user_input[CONF_MIRROR_HOSTS] = [
-                    {"host": h["host"], "mode": "copy"} for h in copy_hosts
+                    {"host": h, "mode": "copy"} for h in mirror_selected
                 ]
 
-            per_led_raw = user_input.get(CONF_PER_LED_HOSTS, "")
-            if not per_led_raw:
+            # Per-LED hosts: multi_select returns a list of selected host strings.
+            per_led_selected = user_input.get(CONF_PER_LED_HOSTS, [])
+            if not per_led_selected:
                 user_input[CONF_PER_LED_HOSTS] = []
             else:
-                per_led_hosts = normalise_hosts(per_led_raw)
                 user_input[CONF_PER_LED_HOSTS] = [
-                    {"host": h["host"], "mode": "per_led"} for h in per_led_hosts
+                    {"host": h, "mode": "per_led"} for h in per_led_selected
                 ]
             # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
@@ -320,27 +317,24 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         if hue_entity_schema is not None:
             fields[vol.Optional(CONF_HUE_ENTITIES)] = hue_entity_schema
             conditional_keys.add(CONF_HUE_ENTITIES)
-        # Mirror / per-LED host text fields (always shown)
-        fields.update({
-            vol.Optional(
-                CONF_MIRROR_HOSTS,
-                default=", ".join(
-                    h["host"]
-                    for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))
-                    if h.get("mode", "copy") == "copy"
-                ),
-                description="Secondary WLED hosts (copy mode). Comma-separated. These mirror the main controller's look exactly.",
-            ): str,
-            vol.Optional(
-                CONF_PER_LED_HOSTS,
-                default=", ".join(
-                    h["host"]
-                    for h in normalise_hosts(current.get(CONF_PER_LED_HOSTS, []))
-                    if h.get("mode") == "per_led"
-                ),
-                description="Per-LED WLED hosts (each LED own color). Comma-separated. Each LED gets a random color from the season's palette.",
-            ): str,
-        })
+        # Mirror / per-LED host checkboxes: discovered WLED instances from HA.
+        wled_hosts = discover_wled_hosts(self.hass)
+        wled_schema = cv.multi_select(wled_hosts) if wled_hosts else None
+        current_mirror = [
+            h["host"]
+            for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))
+            if h.get("mode", "copy") == "copy"
+        ]
+        current_per_led = [
+            h["host"]
+            for h in normalise_hosts(current.get(CONF_PER_LED_HOSTS, []))
+            if h.get("mode") == "per_led"
+        ]
+        if wled_schema is not None:
+            fields[vol.Optional(CONF_MIRROR_HOSTS, default=current_mirror)] = wled_schema
+            conditional_keys.add(CONF_MIRROR_HOSTS)
+            fields[vol.Optional(CONF_PER_LED_HOSTS, default=current_per_led)] = wled_schema
+            conditional_keys.add(CONF_PER_LED_HOSTS)
         
         effects = await self.hass.async_add_executor_job(available_scenes, self.hass, govee_choices)
         scene_schema = cv.multi_select(effects) if effects else None
