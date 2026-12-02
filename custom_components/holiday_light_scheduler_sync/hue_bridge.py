@@ -46,14 +46,50 @@ def target_entities(hass: HomeAssistant, options: dict[str, Any]) -> list[str]:
     return result
 
 
-def discover_hue_scenes(hass: HomeAssistant) -> list[str]:
-    """Return all scene entities registered by the Hue integration."""
+def discover_hue_scenes(
+    hass: HomeAssistant, hue_entities: list[str] | None = None
+) -> list[str]:
+    """Return scene entities registered by the Hue integration.
+
+    When ``hue_entities`` is provided, only scenes that control at least one
+    of those lights are returned (checked via each scene's state
+    ``entity_id`` attribute).  When omitted or empty, all Hue scenes are
+    returned — useful for first-time setup before any lights are selected.
+    """
     registry = er.async_get(hass)
-    return sorted(
+    all_scenes = sorted(
         entity.entity_id
         for entity in registry.entities.values()
         if entity.domain == SCENE_DOMAIN and "hue" in (entity.platform or "").lower()
     )
+    if not hue_entities:
+        return all_scenes
+
+    hue_set = set(hue_entities)
+    filtered: list[str] = []
+    for scene_entity_id in all_scenes:
+        try:
+            state = hass.states.get(scene_entity_id)
+            controlled: list[str] = []
+            if state is not None:
+                raw = state.attributes.get("entity_id")
+                if isinstance(raw, list):
+                    controlled = [str(e) for e in raw]
+                elif isinstance(raw, str):
+                    controlled = [raw]
+            if any(e in hue_set for e in controlled):
+                filtered.append(scene_entity_id)
+            elif state is None:
+                # No state available yet — can't determine controlled lights,
+                # include it so the user isn't locked out.
+                filtered.append(scene_entity_id)
+        except Exception:  # noqa: BLE001 - never let scene filtering break config flow
+            _LOGGER.debug(
+                "Could not determine controlled lights for Hue scene %s, including it",
+                scene_entity_id,
+            )
+            filtered.append(scene_entity_id)
+    return sorted(filtered)
 
 
 class HueBridge:

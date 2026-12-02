@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import aiohttp
@@ -11,6 +12,9 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+_LOGGER = logging.getLogger(__name__)
 
 from .const import (
     CONF_CUTOFF_HOUR,
@@ -133,17 +137,18 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             cleaned = normalise_hosts(user_input[CONF_HOST])
-            host = cleaned[0] if cleaned else ""
-            async with aiohttp.ClientSession() as session:
-                try:
-                    await _get_json(session, f"http://{host}/eaveglow.json")
-                    await _get_json(session, f"http://{host}/json")
-                except Exception:  # noqa: BLE001 - validate any controller failure
-                    errors["base"] = "cannot_connect"
-                else:
-                    await self.async_set_unique_id(host.lower())
-                    self._abort_if_unique_id_configured()
-                    return self.async_create_entry(title=f"Eaveglow ({host})", data={CONF_HOST: host})
+            host = cleaned[0]["host"] if cleaned else ""
+            session = async_get_clientsession(self.hass)
+            try:
+                await _get_json(session, f"http://{host}/eaveglow.json")
+                await _get_json(session, f"http://{host}/json")
+            except Exception as err:  # noqa: BLE001 - validate any controller failure
+                _LOGGER.error("Cannot connect to Eaveglow at %s: %s", host, err)
+                errors["base"] = "cannot_connect"
+            else:
+                await self.async_set_unique_id(host.lower())
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(title=f"Eaveglow ({host})", data={CONF_HOST: host})
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema({vol.Required(CONF_HOST, default=DEFAULT_HOST): str}),
@@ -156,15 +161,16 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             cleaned = normalise_hosts(user_input[CONF_HOST])
-            host = cleaned[0] if cleaned else ""
-            async with aiohttp.ClientSession() as session:
-                try:
-                    await _get_json(session, f"http://{host}/eaveglow.json")
-                    await _get_json(session, f"http://{host}/json")
-                except Exception:  # noqa: BLE001 - validate any controller failure
-                    errors["base"] = "cannot_connect"
-                else:
-                    return self.async_update_reload_and_abort(
+            host = cleaned[0]["host"] if cleaned else ""
+            session = async_get_clientsession(self.hass)
+            try:
+                await _get_json(session, f"http://{host}/eaveglow.json")
+                await _get_json(session, f"http://{host}/json")
+            except Exception as err:  # noqa: BLE001 - validate any controller failure
+                _LOGGER.error("Cannot connect to Eaveglow at %s: %s", host, err)
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_update_reload_and_abort(
                         entry,
                         data_updates={CONF_HOST: host},
                         title=f"Eaveglow ({host})",
@@ -192,10 +198,25 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             user_input = dict(user_input)
             # Split mirror hosts into copy mode and per_led mode lists.
             # Backward compatible: old entries may use "host:per_led" suffix.
-            copy_hosts = normalise_hosts(user_input.get(CONF_MIRROR_HOSTS, []))
-            per_led_raw = normalise_hosts(user_input.get(CONF_PER_LED_HOSTS, []))
-            user_input[CONF_MIRROR_HOSTS] = [{"host": h["host"], "mode": "copy"} for h in copy_hosts]
-            user_input[CONF_PER_LED_HOSTS] = [{"host": h["host"], "mode": "per_led"} for h in per_led_raw]
+            # HA may drop empty optional fields from the form submission, so
+            # explicitly handle cleared/empty values to ensure they persist.
+            mirror_raw = user_input.get(CONF_MIRROR_HOSTS, "")
+            if not mirror_raw:
+                user_input[CONF_MIRROR_HOSTS] = []
+            else:
+                copy_hosts = normalise_hosts(mirror_raw)
+                user_input[CONF_MIRROR_HOSTS] = [
+                    {"host": h["host"], "mode": "copy"} for h in copy_hosts
+                ]
+
+            per_led_raw = user_input.get(CONF_PER_LED_HOSTS, "")
+            if not per_led_raw:
+                user_input[CONF_PER_LED_HOSTS] = []
+            else:
+                per_led_hosts = normalise_hosts(per_led_raw)
+                user_input[CONF_PER_LED_HOSTS] = [
+                    {"host": h["host"], "mode": "per_led"} for h in per_led_hosts
+                ]
             # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
             for season in SEASONS:
@@ -214,7 +235,9 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         selected = normalise_entities(current)
         discovered = discover_govee_entities(self.hass)
         govee_choices = sorted(set(selected + discovered))
-        govee_entity_schema = cv.multi_select(govee_choices) if govee_choices else [str]
+        # Build entity choice schemas only when there are actual choices;
+        # empty cv.multi_select([str]) produces an invalid schema that breaks serialization.
+        govee_entity_schema = cv.multi_select(govee_choices) if govee_choices else None
 
         # Twinkly entity choices: exclude anything configured under Govee
         selected_twinkly = normalise_twinkly_entities(current)
@@ -228,7 +251,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             and not (e in registry.entities
                      and "govee" in (registry.entities[e].platform or "").lower())
         })
-        twinkly_entity_schema = cv.multi_select(twinkly_choices) if twinkly_choices else [str]
+        twinkly_entity_schema = cv.multi_select(twinkly_choices) if twinkly_choices else None
 
         # Hue entity choices: exclude anything configured under Govee or Twinkly
         selected_hue = normalise_hue_entities(current)
@@ -242,7 +265,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                      and ("govee" in (registry.entities[e].platform or "").lower()
                           or "twinkly" in (registry.entities[e].platform or "").lower()))
         })
-        hue_entity_schema = cv.multi_select(hue_choices) if hue_choices else [str]
+        hue_entity_schema = cv.multi_select(hue_choices) if hue_choices else None
 
         fields = {
             vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
@@ -267,11 +290,22 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 description="How looks are applied to your lights: random (library effects), static (solid palette colors, WLED only), variegated (mixed palette colors per LED, WLED only), or mix (random or static each cycle).",
             ): vol.In(["random", "static", "mix", "variegated"]),
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
-            vol.Optional(CONF_GOVEE_ENTITIES, default=selected): govee_entity_schema,
             vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
-            vol.Optional(CONF_TWINKLY_ENTITIES): twinkly_entity_schema,
             vol.Required(CONF_HUE_AUTO, default=current[CONF_HUE_AUTO]): bool,
-            vol.Optional(CONF_HUE_ENTITIES): hue_entity_schema,
+            vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
+            vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
+            vol.Required(CONF_LIBRARY_SOURCE, default=current[CONF_LIBRARY_SOURCE]): vol.In(LIBRARY_SOURCES),
+            vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
+        }
+        # Optional entity multi-selects: only add if we have choices
+        if govee_entity_schema is not None:
+            fields[vol.Optional(CONF_GOVEE_ENTITIES, default=selected)] = govee_entity_schema
+        if twinkly_entity_schema is not None:
+            fields[vol.Optional(CONF_TWINKLY_ENTITIES)] = twinkly_entity_schema
+        if hue_entity_schema is not None:
+            fields[vol.Optional(CONF_HUE_ENTITIES)] = hue_entity_schema
+        # Mirror / per-LED host text fields (always shown)
+        fields.update({
             vol.Optional(
                 CONF_MIRROR_HOSTS,
                 default=", ".join(
@@ -285,25 +319,22 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 CONF_PER_LED_HOSTS,
                 default=", ".join(
                     h["host"]
-                    for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))
+                    for h in normalise_hosts(current.get(CONF_PER_LED_HOSTS, []))
                     if h.get("mode") == "per_led"
                 ),
                 description="Per-LED WLED hosts (each LED own color). Comma-separated. Each LED gets a random color from the season's palette.",
             ): str,
-            vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
-            vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
-            vol.Required(CONF_LIBRARY_SOURCE, default=current[CONF_LIBRARY_SOURCE]): vol.In(LIBRARY_SOURCES),
-            vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
-        }
-
+        })
+        
         effects = await self.hass.async_add_executor_job(available_scenes, self.hass, govee_choices)
-        scene_schema = cv.multi_select(effects) if effects else [str]
+        scene_schema = cv.multi_select(effects) if effects else None
         for season in SEASONS:
             key = f"{SCENE_PREFIX}{season}"
             value = current.get(key, [])
             if isinstance(value, str):
                 value = [value] if value.strip() else []
-            fields[vol.Optional(key, default=value)] = scene_schema
+            if scene_schema is not None:
+                fields[vol.Optional(key, default=value)] = scene_schema
         twinkly_effects_choices: list[str] = []
         for entity_id in twinkly_choices:
             state = self.hass.states.get(entity_id)
@@ -312,13 +343,14 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                     if effect not in twinkly_effects_choices:
                         twinkly_effects_choices.append(effect)
         twinkly_effects_choices.sort()
-        twinkly_effect_schema = cv.multi_select(twinkly_effects_choices) if twinkly_effects_choices else [str]
+        twinkly_effect_schema = cv.multi_select(twinkly_effects_choices) if twinkly_effects_choices else None
         for season in SEASONS:
             key = f"{EFFECT_PREFIX}{season}"
             value = current.get(key, [])
             if isinstance(value, str):
                 value = [value] if value.strip() else []
-            fields[vol.Optional(key, default=value)] = twinkly_effect_schema
+            if twinkly_effect_schema is not None:
+                fields[vol.Optional(key, default=value)] = twinkly_effect_schema
 
         hue_effects_choices: list[str] = []
         for entity_id in hue_choices:
@@ -328,23 +360,26 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                     if effect not in hue_effects_choices:
                         hue_effects_choices.append(effect)
         hue_effects_choices.sort()
-        hue_effect_schema = cv.multi_select(hue_effects_choices) if hue_effects_choices else [str]
+        hue_effect_schema = cv.multi_select(hue_effects_choices) if hue_effects_choices else None
         for season in SEASONS:
             key = f"{HUE_EFFECT_PREFIX}{season}"
             value = current.get(key, [])
             if isinstance(value, str):
                 value = [value] if value.strip() else []
-            fields[vol.Optional(key, default=value)] = hue_effect_schema
+            if hue_effect_schema is not None:
+                fields[vol.Optional(key, default=value)] = hue_effect_schema
 
-        # Hue scene choices per season: multi-select dropdown of Hue scene entities
-        hue_scene_choices = discover_hue_scenes(self.hass)
-        hue_scene_schema = cv.multi_select(hue_scene_choices) if hue_scene_choices else [str]
+        # Hue scene choices per season: multi-select dropdown of Hue scene entities,
+        # filtered to scenes that control at least one of the selected Hue lights.
+        hue_scene_choices = discover_hue_scenes(self.hass, hue_choices)
+        hue_scene_schema = cv.multi_select(hue_scene_choices) if hue_scene_choices else None
         for season in SEASONS:
             key = f"{HUE_SCENE_PREFIX}{season}"
             value = current.get(key, [])
             if isinstance(value, str):
                 value = [value] if value.strip() else []
-            fields[vol.Optional(key, default=value)] = hue_scene_schema
+            if hue_scene_schema is not None:
+                fields[vol.Optional(key, default=value)] = hue_scene_schema
 
         # Static color palette per season: multi-select dropdown of color names
         for season in SEASONS:
