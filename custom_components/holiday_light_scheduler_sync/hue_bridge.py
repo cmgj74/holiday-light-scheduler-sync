@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
+from homeassistant.components.scene import DOMAIN as SCENE_DOMAIN
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_registry import RegistryEntry
@@ -17,6 +18,7 @@ from .const import (
     DOMAIN,
 )
 from .hue_effects import ENTITIES_KEY, EFFECT_PREFIX, SEASONS, effect_for_season
+from .hue_scenes import HUE_SCENE_PREFIX, scene_for_season
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +46,16 @@ def target_entities(hass: HomeAssistant, options: dict[str, Any]) -> list[str]:
     return result
 
 
+def discover_hue_scenes(hass: HomeAssistant) -> list[str]:
+    """Return all scene entities registered by the Hue integration."""
+    registry = er.async_get(hass)
+    return sorted(
+        entity.entity_id
+        for entity in registry.entities.values()
+        if entity.domain == SCENE_DOMAIN and "hue" in (entity.platform or "").lower()
+    )
+
+
 class HueBridge:
     """Apply configured Hue effects when a look is applied."""
 
@@ -56,20 +68,55 @@ class HueBridge:
         return {**DEFAULT_OPTIONS, **self.entry.options}
 
     async def async_handle_event(self, event: Event) -> None:
-        """Apply the configured Hue effect to all target Hue lights."""
+        """Apply the configured Hue scene (if any) or Hue effect to Hue entities."""
         options = self._options
         if not options.get(CONF_HUE_AUTO, True):
             return
 
-        entity_ids = target_entities(self.hass, options)
-        if not entity_ids:
-            return
+        season = event.data.get("season", "normal")
 
         # Static colors mode is WLED-only; skip bridge effects.
         if event.data.get("static_colors"):
             return
 
-        season = event.data.get("season", "normal")
+        # Try Hue scene first — takes priority over effects for this season.
+        scene = scene_for_season(options, season)
+        if scene:
+            scene_entities = discover_hue_scenes(self.hass)
+            matching = [
+                e
+                for e in scene_entities
+                if e == scene or e.split(".", 1)[-1] == scene
+            ]
+            if not matching:
+                _LOGGER.warning(
+                    "Hue scene %r configured for season %s not found among discovered Hue scenes",
+                    scene,
+                    season,
+                )
+                return
+            for entity_id in matching:
+                try:
+                    await self.hass.services.async_call(
+                        SCENE_DOMAIN,
+                        "turn_on",
+                        {"entity_id": entity_id},
+                        blocking=True,
+                    )
+                except Exception as err:
+                    _LOGGER.warning(
+                        "Failed to apply Hue scene %s to %s: %s",
+                        scene,
+                        entity_id,
+                        err,
+                    )
+            return
+
+        # Fall back to Hue effect on target lights.
+        entity_ids = target_entities(self.hass, options)
+        if not entity_ids:
+            return
+
         effect = effect_for_season(options, season)
         if not effect:
             return

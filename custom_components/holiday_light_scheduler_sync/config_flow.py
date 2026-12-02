@@ -47,11 +47,12 @@ from .const import (
 )
 from .govee_bridge import available_scenes, discover_govee_entities
 from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
-from .hue_bridge import discover_hue_entities
+from .hue_bridge import discover_hue_entities, discover_hue_scenes
 from .hue_effects import (
     EFFECT_PREFIX as HUE_EFFECT_PREFIX,
     normalise_entities as normalise_hue_entities,
 )
+from .hue_scenes import HUE_SCENE_PREFIX
 from .mirror import normalise_hosts
 
 # Common color names mapped to RGB — lets users type "red;green;blue" instead of
@@ -334,6 +335,16 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             if isinstance(value, str):
                 value = [value] if value.strip() else []
             fields[vol.Optional(key, default=value)] = hue_effect_schema
+
+        # Hue scene choices per season: multi-select dropdown of Hue scene entities
+        hue_scene_choices = discover_hue_scenes(self.hass)
+        hue_scene_schema = cv.multi_select(hue_scene_choices) if hue_scene_choices else [str]
+        for season in SEASONS:
+            key = f"{HUE_SCENE_PREFIX}{season}"
+            value = current.get(key, [])
+            if isinstance(value, str):
+                value = [value] if value.strip() else []
+            fields[vol.Optional(key, default=value)] = hue_scene_schema
 
         # Static color palette per season: multi-select dropdown of color names
         for season in SEASONS:
