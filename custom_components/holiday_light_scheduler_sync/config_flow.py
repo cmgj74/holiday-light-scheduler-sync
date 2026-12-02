@@ -20,6 +20,8 @@ from .const import (
     CONF_GOVEE_AUTO,
     CONF_GOVEE_ENTITIES,
     CONF_HOST,
+    CONF_HUE_AUTO,
+    CONF_HUE_ENTITIES,
     CONF_INTENSITY_MAX,
     CONF_INTENSITY_MIN,
     CONF_LIBRARY_SOURCE,
@@ -42,6 +44,11 @@ from .const import (
 )
 from .govee_bridge import available_scenes, discover_govee_entities
 from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
+from .hue_bridge import discover_hue_entities
+from .hue_effects import (
+    EFFECT_PREFIX as HUE_EFFECT_PREFIX,
+    normalise_entities as normalise_hue_entities,
+)
 from .mirror import normalise_hosts
 from .twinkly_bridge import discover_twinkly_entities
 from .twinkly_effects import EFFECT_PREFIX, normalise_entities as normalise_twinkly_entities
@@ -142,6 +149,20 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         })
         twinkly_entity_schema = cv.multi_select(twinkly_choices) if twinkly_choices else [str]
 
+        # Hue entity choices: exclude anything configured under Govee or Twinkly
+        selected_hue = normalise_hue_entities(current)
+        discovered_hue = discover_hue_entities(self.hass)
+        govee_twinkly_entities = govee_entities.copy()
+        govee_twinkly_entities.update(set(selected_twinkly + discovered_twinkly))
+        hue_choices = sorted({
+            e for e in set(selected_hue + discovered_hue)
+            if e not in govee_twinkly_entities
+            and not (e in registry.entities
+                     and ("govee" in (registry.entities[e].platform or "").lower()
+                          or "twinkly" in (registry.entities[e].platform or "").lower()))
+        })
+        hue_entity_schema = cv.multi_select(hue_choices) if hue_choices else [str]
+
         fields = {
             vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
             vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
@@ -159,6 +180,8 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_GOVEE_ENTITIES, default=selected): govee_entity_schema,
             vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
             vol.Optional(CONF_TWINKLY_ENTITIES): twinkly_entity_schema,
+            vol.Required(CONF_HUE_AUTO, default=current[CONF_HUE_AUTO]): bool,
+            vol.Optional(CONF_HUE_ENTITIES): hue_entity_schema,
             vol.Optional(
                 CONF_MIRROR_HOSTS,
                 default=", ".join(normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
@@ -192,4 +215,20 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             if isinstance(value, str):
                 value = [value] if value.strip() else []
             fields[vol.Optional(key, default=value)] = twinkly_effect_schema
+
+        hue_effects_choices: list[str] = []
+        for entity_id in hue_choices:
+            state = self.hass.states.get(entity_id)
+            if state:
+                for effect in state.attributes.get("effect_list") or []:
+                    if effect not in hue_effects_choices:
+                        hue_effects_choices.append(effect)
+        hue_effects_choices.sort()
+        hue_effect_schema = cv.multi_select(hue_effects_choices) if hue_effects_choices else [str]
+        for season in SEASONS:
+            key = f"{HUE_EFFECT_PREFIX}{season}"
+            value = current.get(key, [])
+            if isinstance(value, str):
+                value = [value] if value.strip() else []
+            fields[vol.Optional(key, default=value)] = hue_effect_schema
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

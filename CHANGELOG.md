@@ -1,7 +1,11 @@
 # Changelog
-
+|
+## 0.3.12
+|
+- Add Hue lighting support alongside Twinkly and Govee. Hue lights are discovered from registered HA light entities, can be explicitly selected (auto-discovery only when no list configured), support per-season Hue effects, and have their own Hue auto toggle that follows the same pattern as Twinkly/Govee.
+|
 ## 0.3.11
-
+|
 - Fix Twinkly and Govee lights turning on despite being unchecked in the options. When an entity list is explicitly configured, it is now respected exactly instead of being overridden by auto-discovery. Auto-discovery only runs when no entity list has been configured yet.
 
 ## 0.3.10
