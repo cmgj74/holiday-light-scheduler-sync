@@ -1,5 +1,11 @@
 # Changelog
 ||
+## 0.3.19||
+- Static color palette fields are now a color-name select list (dropdown) instead of free-text RGB triplets
+- Default colors use color names (e.g. christmas: red;green;gold;white;orange;purple)
+- 25 color names available: red, green, blue, white, black, yellow, cyan, magenta, orange, purple, pink, gold, silver, lime, teal, navy, maroon, olive, aqua, fuchsia, warm_white, cool_white, brown, sienna
+- Existing RGB triplet palettes are converted to names on display where a match exists
+
 ## 0.3.18||
 - Static color palette fields now accept color names (red, green, blue, gold, warm_white, etc.) in addition to RGB triplets (255,0,0;0,255,0;...)
 - Per-season palette fields show inline description with examples

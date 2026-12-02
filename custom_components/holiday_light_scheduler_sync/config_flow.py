@@ -78,6 +78,14 @@ COLOR_NAMES: dict[str, list[int]] = {
     "fuchsia": [255, 0, 255],
     "warm_white": [255, 224, 189],
     "cool_white": [200, 220, 255],
+    "brown": [139, 69, 19],
+    "sienna": [160, 82, 45],
+}
+
+# Reverse lookup: RGB triplet → color name, for converting stored RGB palettes
+# back to names when displaying in the multi-select dropdown.
+RGB_TO_NAME: dict[tuple[int, ...], str] = {
+    tuple(rgb): name for name, rgb in COLOR_NAMES.items()
 }
 
 
@@ -181,11 +189,14 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             user_input = dict(user_input)
             user_input[CONF_MIRROR_HOSTS] = normalise_hosts(user_input.get(CONF_MIRROR_HOSTS))
-            # Build static color palettes dict from per-season text fields
+            # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
             for season in SEASONS:
                 key = f"{CONF_STATIC_COLORS_PAL}_{season}"
                 raw = user_input.pop(key, "")
+                if isinstance(raw, list):
+                    # multi_select returns a list of selected color names
+                    raw = ";".join(raw)
                 colors = parse_palette_value(raw)
                 if colors:
                     palettes[season] = colors
@@ -304,12 +315,24 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 value = [value] if value.strip() else []
             fields[vol.Optional(key, default=value)] = hue_effect_schema
 
-        # Static color palette per season: "red;green;blue" or "255,0,0;0,255,0;0,0,255"
+        # Static color palette per season: multi-select dropdown of color names
         for season in SEASONS:
             key = f"{CONF_STATIC_COLORS_PAL}_{season}"
             palettes = current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
-            colors = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
-            default = ";".join(",".join(str(c) for c in color) for color in colors)
-            fields[vol.Optional(key, default=default, description=f"Enter color names (red, green, blue, etc.) or RGB triplets (255,0,0) separated by semicolons. Example: red;green;gold")] = str
+            colors = palettes.get(season, palettes.get("normal", ["white"]))
+            # Convert stored palette entries (color names or RGB triplets) to color names
+            # for the multi-select dropdown. RGB triplets that match a known name use
+            # the name; others fall back to their "r,g,b" string (won't pre-select).
+            default_names: list[str] = []
+            for color in colors:
+                if isinstance(color, str):
+                    default_names.append(color)
+                elif isinstance(color, list) and len(color) == 3:
+                    name = RGB_TO_NAME.get(tuple(color))
+                    default_names.append(name if name else f"{color[0]},{color[1]},{color[2]}")
+            fields[vol.Optional(key, default=default_names)] = cv.multi_select(
+                sorted(COLOR_NAMES.keys()),
+                description=f"Pick colors for {season} (pre-filled with season defaults). Change anytime.",
+            )
 
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))
