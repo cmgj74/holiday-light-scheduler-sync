@@ -1,5 +1,8 @@
 # Changelog
 ||
+## 0.3.20||
+- Christmas default palette adds blue and silver (alongside red, green, gold, white, orange, purple)
+
 ## 0.3.19||
 - Static color palette fields are now a color-name select list (dropdown) instead of free-text RGB triplets
 - Default colors use color names (e.g. christmas: red;green;gold;white;orange;purple)

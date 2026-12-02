@@ -75,7 +75,7 @@ DEFAULT_OPTIONS = {
     CONF_LIBRARY_URL: "",
     CONF_LOOK_MODE: "random",
     CONF_STATIC_COLORS_PAL: {
-        "christmas": ["red", "green", "gold", "white", "orange", "purple"],
+        "christmas": ["red", "green", "gold", "white", "orange", "purple", "blue", "silver"],
         "halloween": ["orange", "purple", "black", "gold"],
         "thanksgiving": ["orange", "brown", "gold", "sienna"],
         "valentines": ["red", "pink", "magenta", "black"],
