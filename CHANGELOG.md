@@ -1,5 +1,10 @@
 # Changelog
 ||
+## 0.3.15||
+- Split look mode into two distinct settings: "Look selection mode" (random/exact/adapted — how looks are chosen from the library) and "Look application mode" (random/static/mix — how looks are applied), with descriptive tooltips on each
+- Add per-field descriptions to integration options so each setting explains what it does
+- Fix look_mode options field showing raw key name instead of "Look application mode"
+
 ## 0.3.14||
 - Add look modes: random/static/mix — mix randomly chooses between random and static per look cycle
 - Add static colors mode: WLED-only solid colors from per-season static color palettes (semicolon-separated RGB triplets). Govee/Hue/Twinkly bridges skip static colors events.
