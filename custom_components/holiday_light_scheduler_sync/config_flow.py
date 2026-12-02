@@ -330,9 +330,8 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 elif isinstance(color, list) and len(color) == 3:
                     name = RGB_TO_NAME.get(tuple(color))
                     default_names.append(name if name else f"{color[0]},{color[1]},{color[2]}")
-            fields[vol.Optional(key, default=default_names)] = cv.multi_select(
+            fields[vol.Optional(key, default=default_names, description=f"Pick colors for {season} (pre-filled with season defaults). Change anytime.")] = cv.multi_select(
                 sorted(COLOR_NAMES.keys()),
-                description=f"Pick colors for {season} (pre-filled with season defaults). Change anytime.",
             )
 
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

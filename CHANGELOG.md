@@ -1,5 +1,8 @@
 # Changelog
 ||
+## 0.3.21||
+- Fix: config flow options form 500 error — moved field description from `cv.multi_select()` to `vol.Optional()` where it belongs
+
 ## 0.3.20||
 - Christmas default palette adds blue and silver (alongside red, green, gold, white, orange, purple)
 
