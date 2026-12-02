@@ -53,6 +53,30 @@ class NormaliseHostsTests(unittest.TestCase):
             [{"host": "192.168.1.217", "mode": "copy"}],
         )
 
+    def test_string_form_with_per_led_suffix(self):
+        self.assertEqual(
+            m.normalise_hosts("192.168.1.100,192.168.1.101:per_led"),
+            [
+                {"host": "192.168.1.100", "mode": "copy"},
+                {"host": "192.168.1.101", "mode": "per_led"},
+            ],
+        )
+
+    def test_string_form_with_copy_suffix(self):
+        self.assertEqual(
+            m.normalise_hosts("192.168.1.100:copy,192.168.1.101"),
+            [
+                {"host": "192.168.1.100", "mode": "copy"},
+                {"host": "192.168.1.101", "mode": "copy"},
+            ],
+        )
+
+    def test_string_form_with_scheme_and_per_led(self):
+        self.assertEqual(
+            m.normalise_hosts("http://192.168.1.217/:per_led"),
+            [{"host": "192.168.1.217", "mode": "per_led"}],
+        )
+
 
 class ChoosePaletteTests(unittest.TestCase):
     def test_builtin_id_kept(self):

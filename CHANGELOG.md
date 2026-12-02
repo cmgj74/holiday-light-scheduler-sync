@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.22||
+- Mirror hosts: per-LED mode now configurable in the UI — enter `host:per_led` in the Mirror Hosts field to give each LED on a secondary WLED controller its own color from the season's palette (plain host name = copy mode, unchanged)
 ## 0.3.21||
 - Fix: config flow options form 500 error — moved field description from `cv.multi_select()` to `vol.Optional()` where it belongs
 

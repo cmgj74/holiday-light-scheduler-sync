@@ -21,13 +21,22 @@ def normalise_hosts(value: Any) -> list[dict[str, Any]]:
     raw = value if isinstance(value, (list, tuple, set)) else str(value or "").replace(",", " ").split()
     result: list[dict[str, Any]] = []
     for host in raw:
+        mode = "copy"
         if isinstance(host, dict):
             h = str(host.get("host", "")).strip()
         else:
-            h = re.sub(r"^https?://", "", str(host or "").strip().rstrip("/"))
+            entry_str = str(host or "").strip().rstrip("/")
+            h = re.sub(r"^https?://", "", entry_str)
+            mode = "copy"
+            if ":" in h:
+                host_part, _, mode_part = h.rpartition(":")
+                if mode_part in ("copy", "per_led"):
+                    h = host_part
+                    mode = mode_part
+        h = h.rstrip("/")
         if not h:
             continue
-        mode = host.get("mode", "copy") if isinstance(host, dict) else "copy"
+        mode = host.get("mode", mode) if isinstance(host, dict) else mode
         if mode not in ("copy", "per_led"):
             mode = "copy"
         entry = {"host": h, "mode": mode}

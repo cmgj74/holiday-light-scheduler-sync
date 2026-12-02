@@ -267,7 +267,11 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_HUE_ENTITIES): hue_entity_schema,
             vol.Optional(
                 CONF_MIRROR_HOSTS,
-                default=", ".join(h["host"] for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))),
+                default=", ".join(
+                    f'{h["host"]}:{h["mode"]}' if h["mode"] != "copy" else h["host"]
+                    for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))
+                ),
+                description="Comma-separated WLED hosts. Plain name = copy mode. Add ':per_led' to give each LED its own color (e.g. 192.168.1.100,192.168.1.101:per_led).",
             ): str,
             vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
             vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
