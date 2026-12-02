@@ -1,5 +1,10 @@
 # Changelog
 ||
+## 0.3.18||
+- Static color palette fields now accept color names (red, green, blue, gold, warm_white, etc.) in addition to RGB triplets (255,0,0;0,255,0;...)
+- Per-season palette fields show inline description with examples
+- Invalid palette entries are silently skipped instead of erroring
+
 ## 0.3.17||
 - Make look mode labels self-descriptive: "Look selection mode — how looks are chosen from the library" and "Look application mode — how looks are applied to your lights"
 - Expand per-field descriptions so each mode explains what it does (random/exact/adapted, random/static/variegated/mix)

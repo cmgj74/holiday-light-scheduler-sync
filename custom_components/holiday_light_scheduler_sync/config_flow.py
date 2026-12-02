@@ -52,6 +52,58 @@ from .hue_effects import (
     normalise_entities as normalise_hue_entities,
 )
 from .mirror import normalise_hosts
+
+# Common color names mapped to RGB — lets users type "red;green;blue" instead of
+# "255,0,0;0,255,0;0,0,255" in the static color palette fields.
+COLOR_NAMES: dict[str, list[int]] = {
+    "red": [255, 0, 0],
+    "green": [0, 255, 0],
+    "blue": [0, 0, 255],
+    "white": [255, 255, 255],
+    "black": [0, 0, 0],
+    "yellow": [255, 255, 0],
+    "cyan": [0, 255, 255],
+    "magenta": [255, 0, 255],
+    "orange": [255, 165, 0],
+    "purple": [128, 0, 128],
+    "pink": [255, 192, 203],
+    "gold": [255, 215, 0],
+    "silver": [192, 192, 192],
+    "lime": [0, 255, 0],
+    "teal": [0, 128, 128],
+    "navy": [0, 0, 128],
+    "maroon": [128, 0, 0],
+    "olive": [128, 128, 0],
+    "aqua": [0, 255, 255],
+    "fuchsia": [255, 0, 255],
+    "warm_white": [255, 224, 189],
+    "cool_white": [200, 220, 255],
+}
+
+
+def parse_palette_value(raw: str) -> list[list[int]]:
+    """Parse a palette value string into a list of RGB triplets.
+
+    Each entry can be a color name (e.g. "red") or an RGB triplet (e.g. "255,0,0").
+    Entries are separated by semicolons. Invalid entries are silently skipped.
+    """
+    colors: list[list[int]] = []
+    for triplet in str(raw).split(";"):
+        triplet = triplet.strip()
+        if not triplet:
+            continue
+        name = triplet.lower()
+        if name in COLOR_NAMES:
+            colors.append(COLOR_NAMES[name])
+            continue
+        try:
+            parts = [int(p.strip()) for p in triplet.split(",") if p.strip()]
+            if len(parts) == 3:
+                colors.append([max(0, min(255, p)) for p in parts])
+        except ValueError:
+            # Not a color name and not a valid RGB triplet — skip silently
+            continue
+    return colors
 from .twinkly_bridge import discover_twinkly_entities
 from .twinkly_effects import EFFECT_PREFIX, normalise_entities as normalise_twinkly_entities
 
@@ -134,14 +186,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             for season in SEASONS:
                 key = f"{CONF_STATIC_COLORS_PAL}_{season}"
                 raw = user_input.pop(key, "")
-                colors = []
-                for triplet in str(raw).split(";"):
-                    triplet = triplet.strip()
-                    if not triplet:
-                        continue
-                    parts = [int(p.strip()) for p in triplet.split(",") if p.strip()]
-                    if len(parts) == 3:
-                        colors.append([max(0, min(255, p)) for p in parts])
+                colors = parse_palette_value(raw)
                 if colors:
                     palettes[season] = colors
             user_input[CONF_STATIC_COLORS_PAL] = palettes
@@ -259,12 +304,12 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 value = [value] if value.strip() else []
             fields[vol.Optional(key, default=value)] = hue_effect_schema
 
-        # Static color palette per season: text field "r,g,b;r,g,b;..."
+        # Static color palette per season: "red;green;blue" or "255,0,0;0,255,0;0,0,255"
         for season in SEASONS:
             key = f"{CONF_STATIC_COLORS_PAL}_{season}"
             palettes = current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
             colors = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
             default = ";".join(",".join(str(c) for c in color) for color in colors)
-            fields[vol.Optional(key, default=default)] = str
+            fields[vol.Optional(key, default=default, description=f"Enter color names (red, green, blue, etc.) or RGB triplets (255,0,0) separated by semicolons. Example: red;green;gold")] = str
 
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))
