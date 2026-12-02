@@ -27,6 +27,7 @@ from .const import (
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     CONF_PALETTE_AUTO_SYNC,
+    CONF_PER_LED_HOSTS,
     CONF_STATIC_COLORS_PAL,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -212,7 +213,13 @@ class HolidayLightScheduler:
     async def _mirror(self, data: dict[str, Any]) -> None:
         load_palette_stops(data.get("library", {}))
         options = self._options()
-        hosts = normalise_hosts(options.get(CONF_MIRROR_HOSTS, []))
+        hosts = normalise_hosts(
+            list(options.get(CONF_MIRROR_HOSTS, []))
+            + [
+                {"host": h["host"], "mode": "per_led"}
+                for h in options.get(CONF_PER_LED_HOSTS, [])
+            ]
+        )
         if not hosts:
             return
         sync_palettes = bool(options.get(CONF_MIRROR_PALETTES, True))

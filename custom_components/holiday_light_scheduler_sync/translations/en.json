@@ -55,6 +55,7 @@
           "twinkly_entities": "Additional Twinkly lights",
           "festive_only": "Festive colors only (red/green/white Christmas)",
           "mirror_hosts": "Secondary WLED hosts (comma-separated)",
+          "per_led_hosts": "Per-LED WLED hosts (comma-separated)",
           "mirror_palettes": "Sync palettes to mirrored WLED hosts",
           "palette_auto_sync": "Auto-sync palette files to secondary WLED hosts",
           "library_source": "Look library source",

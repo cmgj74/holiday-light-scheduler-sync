@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.23||
+- Mirror hosts: split into two UI fields — "Secondary WLED hosts (copy mode)" and "Per-LED WLED hosts (comma-separated)". Plain host names mirror the main's look; per-LED hosts give each LED its own color from the season's palette (replaces `host:per_led` suffix)
 ## 0.3.22||
 - Mirror hosts: per-LED mode now configurable in the UI — enter `host:per_led` in the Mirror Hosts field to give each LED on a secondary WLED controller its own color from the season's palette (plain host name = copy mode, unchanged)
 ## 0.3.21||

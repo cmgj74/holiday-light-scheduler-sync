@@ -33,6 +33,7 @@ from .const import (
     CONF_MIN_MINUTES,
     CONF_MODE,
     CONF_PALETTE_AUTO_SYNC,
+    CONF_PER_LED_HOSTS,
     CONF_SPEED_MAX,
     CONF_SPEED_MIN,
     CONF_STATIC_COLORS_PAL,
@@ -188,7 +189,12 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
         if user_input is not None:
             user_input = dict(user_input)
-            user_input[CONF_MIRROR_HOSTS] = normalise_hosts(user_input.get(CONF_MIRROR_HOSTS))
+            # Split mirror hosts into copy mode and per_led mode lists.
+            # Backward compatible: old entries may use "host:per_led" suffix.
+            copy_hosts = normalise_hosts(user_input.get(CONF_MIRROR_HOSTS, []))
+            per_led_raw = normalise_hosts(user_input.get(CONF_PER_LED_HOSTS, []))
+            user_input[CONF_MIRROR_HOSTS] = [{"host": h["host"], "mode": "copy"} for h in copy_hosts]
+            user_input[CONF_PER_LED_HOSTS] = [{"host": h["host"], "mode": "per_led"} for h in per_led_raw]
             # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
             for season in SEASONS:
@@ -268,10 +274,20 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(
                 CONF_MIRROR_HOSTS,
                 default=", ".join(
-                    f'{h["host"]}:{h["mode"]}' if h["mode"] != "copy" else h["host"]
+                    h["host"]
                     for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))
+                    if h.get("mode", "copy") == "copy"
                 ),
-                description="Comma-separated WLED hosts. Plain name = copy mode. Add ':per_led' to give each LED its own color (e.g. 192.168.1.100,192.168.1.101:per_led).",
+                description="Secondary WLED hosts (copy mode). Comma-separated. These mirror the main controller's look exactly.",
+            ): str,
+            vol.Optional(
+                CONF_PER_LED_HOSTS,
+                default=", ".join(
+                    h["host"]
+                    for h in normalise_hosts(current.get(CONF_MIRROR_HOSTS, []))
+                    if h.get("mode") == "per_led"
+                ),
+                description="Per-LED WLED hosts (each LED own color). Comma-separated. Each LED gets a random color from the season's palette.",
             ): str,
             vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
             vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
