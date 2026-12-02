@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.24||
+- Add Hue scenes support per season: per-season Hue scene multi-select dropdowns in config flow; HueBridge applies configured Hue scene (`scene.turn_on`) before falling back to Hue effect for each season; new `hue_scenes.py` helper and `tests/test_hue_scenes.py` (7 tests)
 ## 0.3.23||
 - Mirror hosts: split into two UI fields — "Secondary WLED hosts (copy mode)" and "Per-LED WLED hosts (comma-separated)". Plain host names mirror the main's look; per-LED hosts give each LED its own color from the season's palette (replaces `host:per_led` suffix)
 ## 0.3.22||
