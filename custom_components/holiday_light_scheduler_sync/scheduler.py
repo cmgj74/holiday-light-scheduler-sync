@@ -167,6 +167,12 @@ class HolidayLightScheduler:
                     options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
                     options=options,
                 ),
+                plan_variegated_colors(
+                    data.get("snapshot", {}),
+                    data.get("season", "normal"),
+                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                    options=options,
+                ),
             ])
         elif look_mode == "variegated":
             result = plan_variegated_colors(
