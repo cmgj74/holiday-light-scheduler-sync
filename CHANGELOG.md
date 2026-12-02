@@ -1,5 +1,9 @@
 # Changelog
 |
+## 0.3.13
+|
+- Fix Hue discovery so individual Hue lights (not just groups) are found. Changed platform match from exact `== "hue"` to case-insensitive substring `"hue" in platform`, matching the Govee discovery pattern.
+|
 ## 0.3.12
 |
 - Add Hue lighting support alongside Twinkly and Govee. Hue lights are discovered from registered HA light entities, can be explicitly selected (auto-discovery only when no list configured), support per-season Hue effects, and have their own Hue auto toggle that follows the same pattern as Twinkly/Govee.

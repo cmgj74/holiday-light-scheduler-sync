@@ -22,15 +22,13 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def discover_hue_entities(hass: HomeAssistant) -> list[str]:
-    """Return all light entities whose platform is Hue."""
+    """Return all light entities registered by the Hue integration."""
     registry = er.async_get(hass)
-    entities: list[str] = []
-    for entry in registry.entities.values():
-        if entry.domain != LIGHT_DOMAIN:
-            continue
-        if entry.platform == "hue":
-            entities.append(entry.entity_id)
-    return sorted(entities)
+    return sorted(
+        entity.entity_id
+        for entity in registry.entities.values()
+        if entity.domain == LIGHT_DOMAIN and "hue" in (entity.platform or "").lower()
+    )
 
 
 def target_entities(hass: HomeAssistant, options: dict[str, Any]) -> list[str]:
