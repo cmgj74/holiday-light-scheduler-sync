@@ -1446,5 +1446,71 @@ def plan_static_colors(
     }
 
 
+def plan_variegated_colors(
+    snapshot: dict,
+    holiday_id: str,
+    palettes: dict[str, list[list[int]]],
+    *,
+    options: dict | None = None,
+) -> dict:
+    """Build a variegated static-holiday-color WLED payload.
+
+    Each segment is split into 1-LED sub-segments, each getting a random
+    solid color from the palette. Creates a mixed/variegated look across
+    all lights on the controller. WLED only.
+    """
+    options = options or {}
+    rng = random.Random()
+
+    state = (snapshot or {}).get("state", {})
+    segments = state.get("seg", [])
+
+    palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
+    if not palette:
+        palette = [[255, 255, 255]]
+
+    colors: list[list[int]] = []
+    updates: list[dict] = []
+    seg_id = 0
+
+    for seg in segments:
+        start = int(seg.get("start", 0))
+        stop = int(seg.get("stop", 0))
+        if stop <= start:
+            continue
+
+        # Split into 1-LED sub-segments, each with a random palette color
+        pos = start
+        while pos < stop:
+            color = list(rng.choice(palette))
+            colors.append(color)
+            updates.append(
+                {
+                    "id": seg_id,
+                    "start": pos,
+                    "stop": pos + 1,
+                    "len": 1,
+                    "fx": 0,
+                    "col": [color],
+                    "bri": 255,
+                    "on": True,
+                }
+            )
+            seg_id += 1
+            pos += 1
+
+    payload = {"on": True, "bri": 255, "seg": updates}
+    summary = f"variegated colors ({holiday_id})"
+
+    return {
+        "season": holiday_id,
+        "mode": "variegated_colors",
+        "summary": summary,
+        "payload": payload,
+        "colors": colors,
+        "snapshot": snapshot,
+    }
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

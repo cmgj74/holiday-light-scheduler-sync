@@ -4,7 +4,7 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Current release: **v0.3.14**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
+Current release: **v0.3.16**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
 
 ## What it does
 
@@ -32,6 +32,7 @@ Three look modes are available in the integration options:
 
 - **random** (default) — picks a random look from the library each cycle, exactly as before.
 - **static** — applies solid static colors only (no effects) to the WLED controller. Each segment gets one color drawn from that season's static color palette.
+- **variegated** — applies mixed static colors, one random palette color per LED across all lights on the controller. Each LED gets its own 1-LED sub-segment, creating a mixed/variegated look.
 - **mix** — each look cycle randomly chooses between random and static.
 
 Static colors mode is **WLED-only**: the Govee, Hue, and Twinkly bridges skip static colors events entirely, so static looks only affect WLED controllers and their mirrors.

@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_call_later, async_track_point_in_u
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
-from .compiler import load_palette_stops, plan_look, plan_static_colors
+from .compiler import load_palette_stops, plan_look, plan_static_colors, plan_variegated_colors
 from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
@@ -167,6 +167,13 @@ class HolidayLightScheduler:
                     options=options,
                 ),
             ])
+        elif look_mode == "variegated":
+            result = plan_variegated_colors(
+                data.get("snapshot", {}),
+                data.get("season", "normal"),
+                options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                options=options,
+            )
         else:
             result = plan_look(
                 data.get("settings", {}),
@@ -195,7 +202,7 @@ class HolidayLightScheduler:
                 "mode": result["mode"],
                 "season": result["season"],
                 "host": self.coordinator.host,
-                "static_colors": result.get("mode") == "static_colors",
+                "static_colors": result.get("mode") in ("static_colors", "variegated_colors"),
                 "colors": result.get("colors", []),
             },
         )

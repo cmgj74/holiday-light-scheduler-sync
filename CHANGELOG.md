@@ -1,5 +1,10 @@
 # Changelog
 ||
+## 0.3.16||
+- Add variegated look application mode: mixed colors per LED across all lights on the WLED controller, drawn from the season's static color palette. Each LED gets its own 1-LED sub-segment with a random palette color.
+- Look application mode options now: random, static, variegated, mix.
+- Govee/Hue/Twinkly bridges skip variegated colors events (WLED-only), same as static colors.
+
 ## 0.3.15||
 - Split look mode into two distinct settings: "Look selection mode" (random/exact/adapted — how looks are chosen from the library) and "Look application mode" (random/static/mix — how looks are applied), with descriptive tooltips on each
 - Add per-field descriptions to integration options so each setting explains what it does
