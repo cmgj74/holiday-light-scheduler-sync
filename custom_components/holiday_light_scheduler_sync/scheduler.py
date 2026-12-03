@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .compiler import (
     active_holiday,
+    holidays_from_library,
     load_palette_stops,
     plan_look,
     plan_static_colors,
@@ -146,8 +147,8 @@ class HolidayLightScheduler:
             return self.last_result or {"skipped": "cutoff"}
         await self.coordinator.async_request_refresh()
         data = self.coordinator.data or {}
-        holidays = (data.get("library", {}) or {}).get("holidays", []) or []
         settings = data.get("settings", {}) or {}
+        holidays = holidays_from_library(data.get("library"), settings)
         active = active_holiday(dt_util.now().date(), holidays, settings)
         season = active["id"] if active else "normal"
         data["season"] = season

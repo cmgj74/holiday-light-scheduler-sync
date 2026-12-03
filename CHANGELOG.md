@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.34||
+- Fix KeyError: 'looks' when autopilot is enabled: scheduler._apply now passes holidays grouped with their looks (via holidays_from_library) to active_holiday instead of raw library rules
+- Add regression tests covering holidays_from_library grouping, active_holiday from a raw library, and autopilot-disabled returning None
+
 ## 0.3.33||
 - Per-LED mirror now uses the active holiday season (computed in _apply) instead of defaulting to normal, so per-LED secondaries show holiday colors not white
 - Add static color palettes for the 7 library holidays that lacked one: diwali, hanukkah, mardi_gras, memorial_day, new_year, pride, cinco_de_mayo

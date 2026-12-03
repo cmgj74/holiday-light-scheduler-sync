@@ -430,5 +430,56 @@ class MissingHolidayPalettesTests(unittest.TestCase):
         for color in result["colors"]:
             self.assertEqual(color, [255, 255, 255])
 
+
+class GroupedHolidayTests(unittest.TestCase):
+    """active_holiday must receive holidays grouped with their looks, not raw library rules."""
+
+    LIBRARY = {
+        "holidays": [
+            {"id": "christmas", "name": "Christmas", "rule": "fixed:12-25"},
+            {"id": "halloween", "name": "Halloween", "rule": "fixed:10-31"},
+        ],
+        "looks": [
+            {"id": "christmas.red", "group": "christmas", "name": "Red",
+             "layers": [{"effect": ["Solid"], "palette": ["C9"]}]},
+            {"id": "christmas.green", "group": "christmas", "name": "Green",
+             "layers": [{"effect": ["Solid"], "palette": ["Candy"]}]},
+            {"id": "halloween.orange", "group": "halloween", "name": "Orange",
+             "layers": [{"effect": ["Solid"], "palette": ["Orangery"]}]},
+        ],
+    }
+
+    SETTINGS = {
+        "autopilot": {
+            "enabled": True,
+            "seasons": [
+                {"holidayId": "christmas", "enabled": True, "daysBefore": 0, "daysAfter": 0},
+            ],
+        },
+        "ha": {"warmLooks": False},
+        "hiddenLooks": [],
+    }
+
+    def test_holidays_from_library_groups_looks(self):
+        holidays = w.holidays_from_library(self.LIBRARY, self.SETTINGS)
+        by_id = {h["id"]: h for h in holidays}
+        self.assertEqual(len(by_id["christmas"]["looks"]), 2)
+        self.assertEqual(by_id["christmas"]["looks"][0]["id"], "christmas.red")
+        self.assertEqual(by_id["christmas"]["looks"][1]["id"], "christmas.green")
+        self.assertEqual(len(by_id["halloween"]["looks"]), 1)
+
+    def test_active_holiday_from_raw_library_no_keyerror(self):
+        holidays = w.holidays_from_library(self.LIBRARY, self.SETTINGS)
+        active = w.active_holiday(date(2026, 12, 25), holidays, self.SETTINGS)
+        self.assertIsNotNone(active)
+        self.assertEqual(active["id"], "christmas")
+        self.assertEqual(len(active["looks"]), 2)
+
+    def test_autopilot_disabled_returns_none(self):
+        settings = {**self.SETTINGS, "autopilot": {**self.SETTINGS["autopilot"], "enabled": False}}
+        holidays = w.holidays_from_library(self.LIBRARY, settings)
+        active = w.active_holiday(date(2026, 12, 25), holidays, settings)
+        self.assertIsNone(active)
+
 if __name__ == "__main__":
     unittest.main()
