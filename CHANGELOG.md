@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.38||
+- Variegated colors: WLED's "i" array indexes relative to each segment's own start, so subtract the segment's absolute start offset. Segments starting above LED 0 (e.g. Eaveglow zones fascia/peaks) now color correctly instead of shifting into the wrong LEDs. A chunk split mid-segment also keeps its relative start right.
+- Per-LED mirror: each chunk now sends start/stop so WLED knows which LEDs the "i" array addresses, instead of falling back to segment 0's existing (possibly shorter) range. i[0] is relative to segment start (0).
+- Chunk size raised 300 -> 1000 (~9 KB, still under WLED's ~16 KB cap), so a 339-LED strip applies in one POST instead of two.
 ## 0.3.37||
 - Variegated colors: one WLED segment per original segment using the per-LED `i` array ([start, "RRGGBB", ...], fx 0) instead of one sub-segment per LED, keeping POST bodies small enough to avoid WLED's 413 "payload too large" error on large strips
 - Chunk large strips across multiple payloads so any single segment over 300 LEDs is split into POST bodies under WLED's ~16 KB limit
