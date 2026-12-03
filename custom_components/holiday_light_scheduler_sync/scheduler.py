@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_call_later, async_track_point_in_u
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
-from .compiler import load_palette_stops, plan_look, plan_static_colors, plan_variegated_colors
+from .compiler import load_palette_stops, plan_look, plan_static_colors, plan_variegated_colors, resolve_color
 from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
@@ -308,7 +308,7 @@ class HolidayLightScheduler:
 
         segments = []
         for i in range(led_count):
-            color = list(rng.choice(palette))
+            color = resolve_color(rng.choice(palette))
             segments.append(
                 {
                     "id": i,

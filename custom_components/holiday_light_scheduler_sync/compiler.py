@@ -72,6 +72,46 @@ PALETTES: dict[str, list[list[int]]] = {
     "Semi Blue": [[0, 0, 0], [12, 1, 60], [53, 1, 140], [24, 107, 255]],
 }
 
+# Minimal color-name -> RGB map for defensive palette resolution.
+# Keeps compiler.py stdlib-independent (runs outside Home Assistant).
+_COLOR_NAMES: dict[str, list[int]] = {
+    "red": [255, 0, 0],
+    "green": [0, 255, 0],
+    "blue": [0, 0, 255],
+    "white": [255, 255, 255],
+    "black": [0, 0, 0],
+    "yellow": [255, 255, 0],
+    "cyan": [0, 255, 255],
+    "magenta": [255, 0, 255],
+    "orange": [255, 165, 0],
+    "purple": [128, 0, 128],
+    "pink": [255, 192, 203],
+    "gold": [255, 215, 0],
+    "silver": [192, 192, 192],
+    "lime": [0, 255, 0],
+    "teal": [0, 128, 128],
+    "navy": [0, 0, 128],
+    "maroon": [128, 0, 0],
+    "olive": [128, 128, 0],
+    "aqua": [0, 255, 255],
+    "fuchsia": [255, 0, 255],
+    "warm_white": [255, 224, 189],
+    "cool_white": [200, 220, 255],
+    "brown": [139, 69, 19],
+    "sienna": [160, 82, 45],
+}
+
+
+def resolve_color(entry) -> list[int]:
+    """Resolve a palette entry to an RGB triplet list.
+
+    Accepts color-name strings (looked up in _COLOR_NAMES) or RGB lists.
+    Falls back to white for unknown names.
+    """
+    if isinstance(entry, str):
+        return list(_COLOR_NAMES.get(entry.lower(), [255, 255, 255]))
+    return list(entry)
+
 # Coordinated moods: pick one per run, then a different palette from it for
 # each zone group. Groups differ, but the house still reads as one scheme.
 PALETTE_MOODS = {
@@ -1418,7 +1458,7 @@ def plan_static_colors(
     colors: list[list[int]] = []
     updates: list[dict] = []
     for seg in segments:
-        color = list(rng.choice(palette))
+        color = resolve_color(rng.choice(palette))
         colors.append(color)
         updates.append(
             {
@@ -1481,7 +1521,7 @@ def plan_variegated_colors(
         # Split into 1-LED sub-segments, each with a random palette color
         pos = start
         while pos < stop:
-            color = list(rng.choice(palette))
+            color = resolve_color(rng.choice(palette))
             colors.append(color)
             updates.append(
                 {
@@ -1491,7 +1531,6 @@ def plan_variegated_colors(
                     "len": 1,
                     "fx": 0,
                     "col": [color],
-                    "bri": 255,
                     "on": True,
                 }
             )

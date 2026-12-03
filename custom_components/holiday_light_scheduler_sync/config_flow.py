@@ -236,6 +236,17 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 ]
             # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
+            # Normalize any color-name strings (from defaults or older stored config) to RGB triplets
+            for season in palettes:
+                normalized = []
+                for c in palettes[season]:
+                    if isinstance(c, str):
+                        rgb = COLOR_NAMES.get(c.lower())
+                        if rgb is not None:
+                            normalized.append(rgb)
+                    else:
+                        normalized.append(c)
+                palettes[season] = normalized
             for season in SEASONS:
                 key = f"{CONF_STATIC_COLORS_PAL}_{season}"
                 raw = user_input.pop(key, "")
