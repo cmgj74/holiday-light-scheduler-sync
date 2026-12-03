@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.26||
+- Fix: config flow and coordinator no longer fail when `/eaveglow.json` is intermittently unavailable — it is now non-fatal; only `/json` is required to connect/poll
 ## 0.3.25||
 - Test release to verify GitHub/HACS release indexing
 ## 0.3.24||

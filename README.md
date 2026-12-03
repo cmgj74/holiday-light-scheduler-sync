@@ -4,7 +4,7 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Current release: **v0.3.25**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
+Current release: **v0.3.26**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
 
 ## What it does
 

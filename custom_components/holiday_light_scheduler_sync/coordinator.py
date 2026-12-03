@@ -63,7 +63,11 @@ class HolidayLightCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         session = async_get_clientsession(self.hass)
         base = f"http://{self.host}"
         try:
-            settings = await _get_json(session, f"{base}/eaveglow.json")
+            try:
+                settings = await _get_json(session, f"{base}/eaveglow.json")
+            except Exception as err:  # noqa: BLE001 - /eaveglow.json is optional
+                _LOGGER.warning("Could not read Eaveglow settings at %s: %s", self.host, err)
+                settings = {}
             snapshot = await _get_json(session, f"{base}/json")
             effects = await _get_json(session, f"{base}/json/effects")
             palettes = await _get_json(session, f"{base}/json/palettes")

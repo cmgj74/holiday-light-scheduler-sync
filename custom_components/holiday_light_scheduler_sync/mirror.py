@@ -121,7 +121,11 @@ def choose_palette_id(
 
 
 def mirror_payload(
-    state: dict[str, Any], target_info: dict[str, Any], palette_id: int, include_palette: bool = True
+    state: dict[str, Any],
+    target_info: dict[str, Any],
+    palette_id: int,
+    include_palette: bool = True,
+    include_brightness: bool = True,
 ) -> dict[str, Any]:
     """Build a single-segment state payload for a secondary controller."""
     segments = state.get("seg") or []
@@ -150,7 +154,7 @@ def mirror_payload(
 
     return {
         "on": bool(state.get("on", True)),
-        "bri": int(state.get("bri") or 128),
+        "bri": int(state.get("bri") or 128) if include_brightness else None,
         "transition": 0,
         "seg": [mirrored],
     }

@@ -141,6 +141,9 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             session = async_get_clientsession(self.hass)
             try:
                 await _get_json(session, f"http://{host}/eaveglow.json")
+            except Exception as err:  # noqa: BLE001 - /eaveglow.json is optional
+                _LOGGER.warning("Could not read Eaveglow settings at %s: %s", host, err)
+            try:
                 await _get_json(session, f"http://{host}/json")
             except Exception as err:  # noqa: BLE001 - validate any controller failure
                 _LOGGER.error("Cannot connect to Eaveglow at %s: %s", host, err)
@@ -165,6 +168,9 @@ class HolidayLightSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             session = async_get_clientsession(self.hass)
             try:
                 await _get_json(session, f"http://{host}/eaveglow.json")
+            except Exception as err:  # noqa: BLE001 - /eaveglow.json is optional
+                _LOGGER.warning("Could not read Eaveglow settings at %s: %s", host, err)
+            try:
                 await _get_json(session, f"http://{host}/json")
             except Exception as err:  # noqa: BLE001 - validate any controller failure
                 _LOGGER.error("Cannot connect to Eaveglow at %s: %s", host, err)

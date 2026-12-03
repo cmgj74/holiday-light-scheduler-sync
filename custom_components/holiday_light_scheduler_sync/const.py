@@ -31,6 +31,7 @@ CONF_PER_LED_HOSTS = "per_led_hosts"
 CONF_MIRROR_PALETTES = "mirror_palettes"
 CONF_PALETTE_AUTO_SYNC = "palette_auto_sync"
 CONF_LIBRARY_SOURCE = "library_source"
+CONF_MIRROR_BRIGHTNESS = "mirror_brightness"
 CONF_LIBRARY_URL = "library_url"
 CONF_ENABLED = "enabled"
 CONF_LOOK_MODE = "look_mode"
@@ -72,6 +73,7 @@ DEFAULT_OPTIONS = {
     CONF_MIRROR_HOSTS: [],
     CONF_PER_LED_HOSTS: [],
     CONF_MIRROR_PALETTES: True,
+    CONF_MIRROR_BRIGHTNESS: True,
     CONF_PALETTE_AUTO_SYNC: True,
     CONF_LIBRARY_SOURCE: LIBRARY_SOURCE_AUTO,
     CONF_LIBRARY_URL: "",
