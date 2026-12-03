@@ -75,7 +75,12 @@ class HolidayLightScheduler:
         self.async_start()
 
     def _options(self) -> dict[str, Any]:
-        return {**DEFAULT_OPTIONS, **self.entry.options}
+        opts = {**DEFAULT_OPTIONS, **self.entry.options}
+        opts[CONF_STATIC_COLORS_PAL] = {
+            **DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL],
+            **(self.entry.options.get(CONF_STATIC_COLORS_PAL) or {}),
+        }
+        return opts
 
     @property
     def enabled(self) -> bool:

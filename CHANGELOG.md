@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.35||
+- Fix saved config-entry options clobbering default palettes: _options() now deep-merges CONF_STATIC_COLORS_PAL so pre-existing installs that lack the new holidays (diwali, hanukkah, mardi_gras, memorial_day, new_year, pride, cinco_de_mayo) get them instead of falling back to normal/white
+- Saved palettes still win for holidays you edited
+
 ## 0.3.34||
 - Fix KeyError: 'looks' when autopilot is enabled: scheduler._apply now passes holidays grouped with their looks (via holidays_from_library) to active_holiday instead of raw library rules
 - Add regression tests covering holidays_from_library grouping, active_holiday from a raw library, and autopilot-disabled returning None
