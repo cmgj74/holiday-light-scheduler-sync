@@ -24,6 +24,8 @@ from .compiler import (
     plan_static_colors,
     plan_variegated_colors,
     resolve_color,
+    rgb_to_hex,
+    MAX_LEDS_PER_PAYLOAD,
 )
 from .const import (
     CONF_CUTOFF_HOUR,
@@ -213,13 +215,17 @@ class HolidayLightScheduler:
             )
         self.last_result = result
         session = async_get_clientsession(self.hass)
-        url = f"http://{self.coordinator.host}/json/state"
-        async with session.post(
-            url,
-            json=result["payload"],
-            timeout=aiohttp.ClientTimeout(total=10),
-        ) as response:
-            response.raise_for_status()
+        # Variegated builds one payload per chunk so each POST body stays
+        # under WLED's request limit; every other mode yields a single chunk.
+        chunks = result.get("payloads") or [result["payload"]]
+        for chunk in chunks:
+            url = f"http://{self.coordinator.host}/json/state"
+            async with session.post(
+                url,
+                json=chunk,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as response:
+                response.raise_for_status()
         await self._mirror(data)
         self.hass.bus.async_fire(
             f"{DOMAIN}_look_applied",
@@ -315,7 +321,12 @@ class HolidayLightScheduler:
         main_state: dict | None = None,
         sync_brightness: bool = True,
     ) -> None:
-        """Set each LED on a per-LED mirror host to a random holiday color."""
+        """Set each LED on a per-LED mirror host to a random holiday color.
+
+        Uses WLED's per-LED control array ("i": [start, "RRGGBB", ...])
+        instead of one segment per LED, so large strips don't hit WLED's
+        segment count or request-body limits (413).
+        """
         led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
         palettes = options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
         season = data.get("season", "normal")
@@ -324,24 +335,21 @@ class HolidayLightScheduler:
             palette = [[255, 255, 255]]
         rng = random.Random()
 
-        segments = []
-        for i in range(led_count):
+        hex_colors: list[str] = []
+        for _ in range(led_count):
             color = resolve_color(rng.choice(palette))
-            segments.append(
-                {
-                    "id": i,
-                    "start": i,
-                    "stop": i + 1,
-                    "len": 1,
-                    "fx": 0,
-                    "col": [color],
-                    "on": True,
-                }
-            )
+            hex_colors.append(rgb_to_hex(color))
+
+        # Chunk so each POST body stays under WLED's request limit.
+        updates: list[dict] = []
+        chunk_size = MAX_LEDS_PER_PAYLOAD
+        for start in range(0, led_count, chunk_size):
+            chunk_colors = hex_colors[start:start + chunk_size]
+            updates.append({"id": 0, "fx": 0, "i": [start] + chunk_colors, "on": True})
 
         main_bri = int((main_state or {}).get("bri") or 255)
         payload_bri = main_bri if sync_brightness else None
-        payload: dict = {"on": True, "seg": segments}
+        payload: dict = {"on": True, "seg": updates}
         if payload_bri is not None:
             payload["bri"] = payload_bri
         async with session.post(

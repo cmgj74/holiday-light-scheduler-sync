@@ -363,6 +363,14 @@ class StaticColorsTests(unittest.TestCase):
         for color in result["colors"]:
             self.assertIn(color, allowed)
 
+def _is_hex(s) -> bool:
+    try:
+        int(s, 16)
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
 class VariegatedColorsTests(unittest.TestCase):
     def test_variegated_splits_into_single_led_subsegments(self):
         snapshot = {"state": {"bri": 200, "seg": [
@@ -372,11 +380,18 @@ class VariegatedColorsTests(unittest.TestCase):
             "christmas": [[255, 0, 0], [0, 128, 0]],
         })
         updates = result["payload"]["seg"]
-        self.assertEqual(len(updates), 3)
-        self.assertTrue(all(u["len"] == 1 for u in updates))
+        # One update per original segment (1), not one per LED.
+        self.assertEqual(len(updates), 1)
         self.assertEqual(result["payload"]["bri"], 200)
-        for u in updates:
-            self.assertIn(u["col"][0], [[255, 0, 0], [0, 128, 0]])
+        u = updates[0]
+        self.assertEqual(u["fx"], 0)
+        self.assertTrue(u["on"])
+        self.assertEqual(u["i"][0], 0)  # start index
+        self.assertEqual(len(u["i"]) - 1, 3)  # 3 LED colors
+        self.assertTrue(all(_is_hex(c) for c in u["i"][1:]))
+        self.assertEqual(len(result["colors"]), 3)
+        for color in result["colors"]:
+            self.assertIn(color, [[255, 0, 0], [0, 128, 0]])
 
     def test_variegated_unknown_holiday_uses_normal(self):
         snapshot = {"state": {"bri": 200, "seg": [

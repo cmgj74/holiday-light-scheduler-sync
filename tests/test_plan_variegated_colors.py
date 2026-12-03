@@ -28,9 +28,17 @@ SNAPSHOT = {
             {"id": 0, "n": "Lower Side", "start": 0, "stop": 10, "len": 10},
             {"id": 1, "n": "Lower Front 1", "start": 10, "stop": 20, "len": 10},
             {"id": 2, "n": "Garage", "start": 20, "stop": 30, "len": 10},
-        ]
+        ],
     }
 }
+
+
+def _is_hex(s) -> bool:
+    try:
+        int(s, 16)
+        return True
+    except (ValueError, TypeError):
+        return False
 
 
 class PlanVariegatedColorsTests(unittest.TestCase):
@@ -42,36 +50,38 @@ class PlanVariegatedColorsTests(unittest.TestCase):
         self.assertIn("payload", result)
         self.assertEqual(result["payload"]["on"], True)
         self.assertEqual(result["payload"]["bri"], 128)
+        self.assertEqual(len(result["payloads"]), 1)
+        self.assertEqual(result["payloads"][0], result["payload"])
 
-    def test_each_led_gets_own_subsegment(self):
+    def test_one_segment_update_per_original_segment(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
         result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
-        # 3 segments x 10 LEDs = 30 sub-segments
-        self.assertEqual(len(result["payload"]["seg"]), 30)
+        # One update per original segment (3), not one per LED (30).
+        self.assertEqual(len(result["payload"]["seg"]), 3)
         self.assertEqual(len(result["colors"]), 30)
 
-    def test_each_subsegment_is_one_led_fx0(self):
+    def test_each_segment_uses_i_array_fx0(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
         result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
         for seg in result["payload"]["seg"]:
-            self.assertEqual(seg["len"], 1)
             self.assertEqual(seg["fx"], 0)
-            self.assertEqual(len(seg["col"]), 1)
-            self.assertEqual(len(seg["col"][0]), 3)
-            self.assertTrue(all(0 <= c <= 255 for c in seg["col"][0]))
             self.assertTrue(seg["on"])
-            self.assertEqual(seg["start"] + 1, seg["stop"])
+            self.assertIn("i", seg)
+            self.assertEqual(len(seg["i"]), 11)  # start + 10 LED colors
+            self.assertIsInstance(seg["i"][0], int)
+            self.assertTrue(all(_is_hex(c) for c in seg["i"][1:]))
 
-    def test_subsegments_cover_full_range(self):
+    def test_i_arrays_cover_full_range(self):
         palettes = {"christmas": [[255, 0, 0]]}
         result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
-        starts = [seg["start"] for seg in result["payload"]["seg"]]
-        stops = [seg["stop"] for seg in result["payload"]["seg"]]
-        self.assertEqual(starts[0], 0)
-        self.assertEqual(stops[-1], 30)
-        # contiguous: each stop equals next start
-        for i in range(len(starts) - 1):
-            self.assertEqual(stops[i], starts[i + 1])
+        segs = result["payload"]["seg"]
+        self.assertEqual(segs[0]["i"][0], 0)
+        self.assertEqual(len(segs[0]["i"]) - 1, 10)
+        # contiguous: each segment's LED count equals its stop - start
+        expected_starts = [0, 10, 20]
+        for seg, start in zip(segs, expected_starts):
+            self.assertEqual(seg["i"][0], start)
+            self.assertEqual(len(seg["i"]) - 1, 10)
 
     def test_colors_come_from_palette(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
@@ -92,11 +102,33 @@ class PlanVariegatedColorsTests(unittest.TestCase):
         )
         self.assertEqual(result["payload"]["seg"], [])
         self.assertEqual(result["colors"], [])
+        self.assertEqual(result["payloads"], [])
 
     def test_summary_includes_holiday(self):
         palettes = {"christmas": [[255, 0, 0]]}
         result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
         self.assertIn("christmas", result["summary"])
+
+    def test_chunks_large_strips_under_led_limit(self):
+        # 700 LEDs across one segment -> ceil(700/300) = 3 chunks
+        snapshot = {"state": {"bri": 255, "seg": [{"id": 0, "start": 0, "stop": 700, "len": 700}]}}
+        palettes = {"christmas": [[255, 0, 0]]}
+        result = w.plan_variegated_colors(snapshot, "christmas", palettes)
+        self.assertEqual(len(result["colors"]), 700)
+        self.assertEqual(len(result["payloads"]), 3)
+        # every LED is covered exactly once across chunks
+        leds_covered = sum(len(p["seg"][0]["i"]) - 1 for p in result["payloads"])
+        self.assertEqual(leds_covered, 700)
+        # each chunk body stays well under WLED's ~16 KB limit (~300 LEDs)
+        for p in result["payloads"]:
+            self.assertLessEqual(len(p["seg"][0]["i"]) - 1, w.MAX_LEDS_PER_PAYLOAD)
+
+    def test_unknown_holiday_uses_normal(self):
+        snapshot = {"state": {"bri": 200, "seg": [{"id": 0, "start": 0, "stop": 2, "len": 2}]}}
+        result = w.plan_variegated_colors(
+            snapshot, "no_such_holiday", {"christmas": [[255, 0, 0]], "normal": [[0, 255, 0]]}
+        )
+        self.assertEqual(result["colors"], [[0, 255, 0], [0, 255, 0]])
 
 
 if __name__ == "__main__":

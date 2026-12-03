@@ -118,6 +118,11 @@ def resolve_color(entry) -> list[int]:
         return list(rgb)
     return list(entry)
 
+
+def rgb_to_hex(rgb) -> str:
+    """Convert an RGB list/tuple to a WLED hex string 'RRGGBB'."""
+    return "%02X%02X%02X" % (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+
 # Coordinated moods: pick one per run, then a different palette from it for
 # each zone group. Groups differ, but the house still reads as one scheme.
 PALETTE_MOODS = {
@@ -1499,9 +1504,17 @@ def plan_variegated_colors(
 ) -> dict:
     """Build a variegated static-holiday-color WLED payload.
 
-    Each segment is split into 1-LED sub-segments, each getting a random
-    solid color from the palette. Creates a mixed/variegated look across
-    all lights on the controller. WLED only.
+    Keeps the controller's existing segments and sets each LED's color
+    through WLED's per-LED control array ("i": [start, "RRGGBB", ...]),
+    so no extra segments are created (WLED caps out around 32 segments
+    and rejects oversized request bodies with 413).
+
+    Sends are chunked so each POST body stays well under WLED's ~16 KB
+    request limit. Returns ``payload`` (first chunk) plus ``payloads``
+    (all chunks) so the scheduler can POST each chunk in turn.
+
+    Each segment gets a random solid color per LED from the palette.
+    WLED only.
     """
     options = options or {}
     rng = random.Random()
@@ -1514,35 +1527,54 @@ def plan_variegated_colors(
         palette = [[255, 255, 255]]
 
     colors: list[list[int]] = []
-    updates: list[dict] = []
-    seg_id = 0
 
+    # Collect one entry per LED: (seg_id, position, hex_color), ordered by
+    # segment then position so each segment's LEDs stay contiguous.
+    led_entries: list[tuple[int, int, str]] = []
     for seg in segments:
         start = int(seg.get("start", 0))
         stop = int(seg.get("stop", 0))
         if stop <= start:
             continue
-
-        # Split into 1-LED sub-segments, each with a random palette color
+        seg_id = seg.get("id", 0)
         pos = start
         while pos < stop:
             color = resolve_color(rng.choice(palette))
             colors.append(color)
-            updates.append(
+            led_entries.append((seg_id, pos, rgb_to_hex(color)))
+            pos += 1
+
+    # Chunk into payloads of at most chunk_size LEDs each. A single segment
+    # larger than the limit is split across multiple chunks, each with its
+    # own start offset.
+    chunk_size = MAX_LEDS_PER_PAYLOAD
+    payloads: list[dict] = []
+    for i in range(0, len(led_entries), chunk_size):
+        chunk = led_entries[i:i + chunk_size]
+        by_seg: dict[int, list[tuple[int, str]]] = {}
+        for seg_id, pos, hex_color in chunk:
+            by_seg.setdefault(seg_id, []).append((pos, hex_color))
+        seg_updates: list[dict] = []
+        for seg_id, entries in by_seg.items():
+            entries.sort(key=lambda e: e[0])
+            start = entries[0][0]
+            seg_updates.append(
                 {
                     "id": seg_id,
-                    "start": pos,
-                    "stop": pos + 1,
-                    "len": 1,
+                    # Solid effect (fx 0) holds the per-LED colors instead of an
+                    # animated effect overwriting them.
                     "fx": 0,
-                    "col": [color],
+                    "i": [start] + [c for _, c in entries],
                     "on": True,
                 }
             )
-            seg_id += 1
-            pos += 1
+        payloads.append(_payload_from_updates(state, seg_updates))
 
-    payload = {"on": True, "bri": int(state.get("bri") or 255), "seg": updates}
+    payload = payloads[0] if payloads else {
+        "on": True,
+        "bri": int(state.get("bri") or 255),
+        "seg": [],
+    }
     summary = f"variegated colors ({holiday_id})"
 
     return {
@@ -1550,9 +1582,25 @@ def plan_variegated_colors(
         "mode": "variegated_colors",
         "summary": summary,
         "payload": payload,
+        "payloads": payloads,
         "colors": colors,
         "snapshot": snapshot,
     }
+
+
+def _payload_from_updates(state: dict, updates: list[dict]) -> dict:
+    """Wrap a list of segment updates in a WLED /json/state payload."""
+    return {
+        "on": True,
+        "bri": int(state.get("bri") or 255),
+        "seg": updates,
+    }
+
+
+MAX_LEDS_PER_PAYLOAD = 300
+# About 9 bytes per LED via the "i" array, so 300 LEDs is ~2.7 KB —
+# comfortably under WLED's ~16 KB request-body cap while keeping each
+# POST small enough for ESP8266/ESP32 hosts.
 
 
 if __name__ == "__main__":
