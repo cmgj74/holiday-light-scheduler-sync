@@ -23,12 +23,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import random
 import sys
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
+
+_LOGGER = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
@@ -110,7 +113,7 @@ def resolve_color(entry) -> list[int]:
     if isinstance(entry, str):
         rgb = _COLOR_NAMES.get(entry.lower())
         if rgb is None:
-            print(f"warning: unknown static color name {entry!r}; falling back to white", file=sys.stderr)
+            _LOGGER.warning("unknown static color name %r; falling back to white", entry)
             return [255, 255, 255]
         return list(rgb)
     return list(entry)
@@ -452,8 +455,7 @@ def active_holiday(on_date: date, holidays: list[dict], settings: dict | None) -
         if start <= on_date <= end:
             ids = set(special.get("lookIds") or [])
             looks = [l for l in pool if l.get("id") in ids and l.get("id") not in hidden]
-            if looks:
-                return {"id": special.get("id", "special"), "looks": looks}
+            return {"id": special.get("id", "special"), "looks": looks}
 
     ranges = []
     for season in autopilot.get("seasons") or []:

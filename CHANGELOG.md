@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.36||
+- active_holiday returns a matched special date even when its looks list is empty, so special-date looks no longer fall through to seasons → normal/white
+- Unknown-color warning now goes to the HA logger instead of stderr (compiler.py)
+
 ## 0.3.35||
 - Fix saved config-entry options clobbering default palettes: _options() now deep-merges CONF_STATIC_COLORS_PAL so pre-existing installs that lack the new holidays (diwali, hanukkah, mardi_gras, memorial_day, new_year, pride, cinco_de_mayo) get them instead of falling back to normal/white
 - Saved palettes still win for holidays you edited
