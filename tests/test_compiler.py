@@ -404,6 +404,28 @@ class VariegatedColorsTests(unittest.TestCase):
         for color in result["colors"]:
             self.assertEqual(color, [0, 255, 0])
 
+    def test_variegated_multi_segment_uses_relative_i_index(self):
+        # Segments don't start at 0: seg 1 begins at LED 4. WLED's "i" array
+        # indexes relative to each segment's own start, so seg 1's i must
+        # begin at 0, not at the absolute position 4.
+        snapshot = {"state": {"bri": 200, "seg": [
+            {"id": 0, "start": 0, "stop": 3, "len": 3},
+            {"id": 1, "start": 4, "stop": 9, "len": 5},
+        ]}}
+        result = w.plan_variegated_colors(snapshot, "christmas", {
+            "christmas": [[255, 0, 0], [0, 128, 0]],
+        })
+        updates = result["payload"]["seg"]
+        self.assertEqual(len(updates), 2)
+        by_id = {u["id"]: u for u in updates}
+        # Seg 0: i starts at relative 0 (absolute 0).
+        self.assertEqual(by_id[0]["i"][0], 0)
+        self.assertEqual(len(by_id[0]["i"]) - 1, 3)
+        # Seg 1: i starts at relative 0 (absolute 4), NOT at 4.
+        self.assertEqual(by_id[1]["i"][0], 0)
+        self.assertEqual(len(by_id[1]["i"]) - 1, 5)
+        self.assertEqual(len(result["colors"]), 8)
+
 
 class MissingHolidayPalettesTests(unittest.TestCase):
     """Every holiday id from the library must resolve a palette (not fall to normal/white)."""

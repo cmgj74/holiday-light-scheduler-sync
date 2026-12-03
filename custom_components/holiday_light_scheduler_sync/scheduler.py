@@ -345,7 +345,13 @@ class HolidayLightScheduler:
         chunk_size = MAX_LEDS_PER_PAYLOAD
         for start in range(0, led_count, chunk_size):
             chunk_colors = hex_colors[start:start + chunk_size]
-            updates.append({"id": 0, "fx": 0, "i": [start] + chunk_colors, "on": True})
+            stop = min(start + len(chunk_colors), led_count)
+            # Define the segment range so WLED knows which LEDs the "i" array
+            # addresses, and index "i" relative to the segment start (0 = the
+            # segment's first LED). Without start/stop, WLED falls back to
+            # segment 0's existing range, which may not cover the whole strip.
+            updates.append({"id": 0, "fx": 0, "i": [0] + chunk_colors, "on": True,
+                            "start": start, "stop": stop})
 
         main_bri = int((main_state or {}).get("bri") or 255)
         payload_bri = main_bri if sync_brightness else None

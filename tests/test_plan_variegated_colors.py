@@ -77,10 +77,12 @@ class PlanVariegatedColorsTests(unittest.TestCase):
         segs = result["payload"]["seg"]
         self.assertEqual(segs[0]["i"][0], 0)
         self.assertEqual(len(segs[0]["i"]) - 1, 10)
-        # contiguous: each segment's LED count equals its stop - start
-        expected_starts = [0, 10, 20]
-        for seg, start in zip(segs, expected_starts):
-            self.assertEqual(seg["i"][0], start)
+        # contiguous: each segment's LED count equals its stop - start.
+        # WLED's "i" index is relative to each segment's own start, so every
+        # segment's i array begins at relative index 0 (not the absolute LED
+        # position). Segments start at LEDs 0, 10, 20 but i[0] is 0 for all.
+        for seg in segs:
+            self.assertEqual(seg["i"][0], 0)
             self.assertEqual(len(seg["i"]) - 1, 10)
 
     def test_colors_come_from_palette(self):
@@ -110,16 +112,16 @@ class PlanVariegatedColorsTests(unittest.TestCase):
         self.assertIn("christmas", result["summary"])
 
     def test_chunks_large_strips_under_led_limit(self):
-        # 700 LEDs across one segment -> ceil(700/300) = 3 chunks
+        # 700 LEDs across one segment -> ceil(700/1000) = 1 chunk
         snapshot = {"state": {"bri": 255, "seg": [{"id": 0, "start": 0, "stop": 700, "len": 700}]}}
         palettes = {"christmas": [[255, 0, 0]]}
         result = w.plan_variegated_colors(snapshot, "christmas", palettes)
         self.assertEqual(len(result["colors"]), 700)
-        self.assertEqual(len(result["payloads"]), 3)
+        self.assertEqual(len(result["payloads"]), 1)
         # every LED is covered exactly once across chunks
         leds_covered = sum(len(p["seg"][0]["i"]) - 1 for p in result["payloads"])
         self.assertEqual(leds_covered, 700)
-        # each chunk body stays well under WLED's ~16 KB limit (~300 LEDs)
+        # each chunk body stays well under WLED's ~16 KB limit (~1000 LEDs)
         for p in result["payloads"]:
             self.assertLessEqual(len(p["seg"][0]["i"]) - 1, w.MAX_LEDS_PER_PAYLOAD)
 

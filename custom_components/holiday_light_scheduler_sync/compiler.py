@@ -1530,6 +1530,7 @@ def plan_variegated_colors(
 
     # Collect one entry per LED: (seg_id, position, hex_color), ordered by
     # segment then position so each segment's LEDs stay contiguous.
+    seg_start_by_id: dict[int, int] = {}
     led_entries: list[tuple[int, int, str]] = []
     for seg in segments:
         start = int(seg.get("start", 0))
@@ -1537,6 +1538,7 @@ def plan_variegated_colors(
         if stop <= start:
             continue
         seg_id = seg.get("id", 0)
+        seg_start_by_id[seg_id] = start
         pos = start
         while pos < stop:
             color = resolve_color(rng.choice(palette))
@@ -1557,14 +1559,19 @@ def plan_variegated_colors(
         seg_updates: list[dict] = []
         for seg_id, entries in by_seg.items():
             entries.sort(key=lambda e: e[0])
-            start = entries[0][0]
+            seg_start = seg_start_by_id.get(seg_id, 0)
+            first_pos = entries[0][0]
+            # WLED's "i" array indexes relative to the segment's own start, so
+            # subtract the segment's absolute start offset. A segment beginning
+            # at LED 4 with LEDs 4..8 must send i=[0, c4..c8], not i=[4, c4..c8].
+            relative_start = first_pos - seg_start
             seg_updates.append(
                 {
                     "id": seg_id,
                     # Solid effect (fx 0) holds the per-LED colors instead of an
                     # animated effect overwriting them.
                     "fx": 0,
-                    "i": [start] + [c for _, c in entries],
+                    "i": [relative_start] + [c for _, c in entries],
                     "on": True,
                 }
             )
@@ -1597,10 +1604,11 @@ def _payload_from_updates(state: dict, updates: list[dict]) -> dict:
     }
 
 
-MAX_LEDS_PER_PAYLOAD = 300
-# About 9 bytes per LED via the "i" array, so 300 LEDs is ~2.7 KB —
-# comfortably under WLED's ~16 KB request-body cap while keeping each
-# POST small enough for ESP8266/ESP32 hosts.
+MAX_LEDS_PER_PAYLOAD = 1000
+# About 9 bytes per LED via the "i" array, so 1000 LEDs is ~9 KB — under
+# WLED's ~16 KB request-body cap while keeping each POST small enough for
+# ESP8266/ESP32 hosts. A 339-LED strip now applies in one POST instead of
+# two, avoiding any brief two-step update.
 
 
 if __name__ == "__main__":
