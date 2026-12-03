@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.39||
+- Static colors and variegated colors modes now respect the Festive colors only toggle: Christmas palettes filter to red/green/white when festive_only is on (default on), and honor it when turned off. Applies to random/static/variegated/mix look application modes.
 ## 0.3.38||
 - Variegated colors: WLED's "i" array indexes relative to each segment's own start, so subtract the segment's absolute start offset. Segments starting above LED 0 (e.g. Eaveglow zones fascia/peaks) now color correctly instead of shifting into the wrong LEDs. A chunk split mid-segment also keeps its relative start right.
 - Per-LED mirror: each chunk now sends start/stop so WLED knows which LEDs the "i" array addresses, instead of falling back to segment 0's existing (possibly shorter) range. i[0] is relative to segment start (0).

@@ -77,6 +77,113 @@ class PlanStaticColorsTests(unittest.TestCase):
         result = w.plan_static_colors(SNAPSHOT, "christmas", palettes)
         self.assertIn("christmas", result["summary"])
 
+    def test_festive_only_filters_to_red_green_white(self):
+        palettes = {
+            "christmas": [
+                [255, 0, 0],     # red
+                [0, 255, 0],     # green
+                [255, 255, 255], # white
+                [0, 0, 255],     # blue (should be dropped)
+                [255, 165, 0],   # orange (should be dropped)
+            ]
+        }
+        result = w.plan_static_colors(
+            SNAPSHOT, "christmas", palettes,
+            options={"festive_only": True},
+        )
+        for color in result["colors"]:
+            kind = w.color_kind(color)
+            self.assertIn(kind, {"red", "green", "white"})
+
+    def test_festive_only_off_keeps_all_colors(self):
+        palettes = {"christmas": [[255, 0, 0], [0, 0, 255]]}
+        result = w.plan_static_colors(
+            SNAPSHOT, "christmas", palettes,
+            options={"festive_only": False},
+        )
+        palette_set = {tuple(c) for c in palettes["christmas"]}
+        for color in result["colors"]:
+            self.assertIn(tuple(color), palette_set)
+
+    def test_festive_only_non_christmas_keeps_all_colors(self):
+        palettes = {"halloween": [[255, 165, 0], [128, 0, 128]]}
+        result = w.plan_static_colors(
+            SNAPSHOT, "halloween", palettes,
+            options={"festive_only": True},
+        )
+        palette_set = {tuple(c) for c in palettes["halloween"]}
+        for color in result["colors"]:
+            self.assertIn(tuple(color), palette_set)
+
+    def test_festive_only_defaults_to_true(self):
+        palettes = {
+            "christmas": [
+                [255, 0, 0],     # red
+                [0, 0, 255],     # blue (should be dropped by default)
+            ]
+        }
+        result = w.plan_static_colors(SNAPSHOT, "christmas", palettes)
+        for color in result["colors"]:
+            kind = w.color_kind(color)
+            self.assertIn(kind, {"red", "green", "white"})
+
+
+class PlanVariegatedColorsTests(unittest.TestCase):
+    def test_each_led_gets_solid_color_from_palette(self):
+        palettes = {"christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255]]}
+        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        self.assertEqual(result["mode"], "variegated_colors")
+        self.assertEqual(result["season"], "christmas")
+        self.assertEqual(len(result["colors"]), 30)  # 10 LEDs x 3 segments
+        palette_set = {tuple(c) for c in palettes["christmas"]}
+        for color in result["colors"]:
+            self.assertIn(tuple(color), palette_set)
+
+    def test_payloads_are_chunked(self):
+        palettes = {"christmas": [[255, 0, 0]]}
+        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        self.assertIn("payload", result)
+        self.assertIn("payloads", result)
+        self.assertGreaterEqual(len(result["payloads"]), 1)
+
+    def test_festive_only_filters_to_red_green_white(self):
+        palettes = {
+            "christmas": [
+                [255, 0, 0],     # red
+                [0, 255, 0],     # green
+                [255, 255, 255], # white
+                [0, 0, 255],     # blue (should be dropped)
+                [255, 165, 0],   # orange (should be dropped)
+            ]
+        }
+        result = w.plan_variegated_colors(
+            SNAPSHOT, "christmas", palettes,
+            options={"festive_only": True},
+        )
+        for color in result["colors"]:
+            kind = w.color_kind(color)
+            self.assertIn(kind, {"red", "green", "white"})
+
+    def test_festive_only_off_keeps_all_colors(self):
+        palettes = {"christmas": [[255, 0, 0], [0, 0, 255]]}
+        result = w.plan_variegated_colors(
+            SNAPSHOT, "christmas", palettes,
+            options={"festive_only": False},
+        )
+        palette_set = {tuple(c) for c in palettes["christmas"]}
+        for color in result["colors"]:
+            self.assertIn(tuple(color), palette_set)
+
+    def test_festive_only_non_christmas_keeps_all_colors(self):
+        palettes = {"halloween": [[255, 165, 0], [128, 0, 128]]}
+        result = w.plan_variegated_colors(
+            SNAPSHOT, "halloween", palettes,
+            options={"festive_only": True},
+        )
+        palette_set = {tuple(c) for c in palettes["halloween"]}
+        for color in result["colors"]:
+            self.assertIn(tuple(color), palette_set)
+
 
 if __name__ == "__main__":
     unittest.main()

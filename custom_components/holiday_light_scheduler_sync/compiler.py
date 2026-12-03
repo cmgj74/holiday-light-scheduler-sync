@@ -1452,8 +1452,9 @@ def plan_static_colors(
     """Build a static-holiday-color WLED payload: solid colors only, no effects.
 
     Each segment gets a random solid color from the active holiday's palette.
-    Returns a dict shaped like plan_look()'s return so the scheduler can
-    handle both uniformly.
+    When festive_only is enabled for Christmas, only red/green/white colors
+    are used. Returns a dict shaped like plan_look()'s return so the scheduler
+    can handle both uniformly.
     """
     options = options or {}
     rng = random.Random()
@@ -1464,6 +1465,16 @@ def plan_static_colors(
     palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
     if not palette:
         palette = [[255, 255, 255]]
+
+    # Respect festive_only: for Christmas, limit to red/green/white colors.
+    festive = bool(options.get("festive_only", True))
+    if festive and holiday_id == "christmas":
+        resolved = [resolve_color(c) for c in palette]
+        festive_palette = [
+            c for c in resolved if color_kind(c) in {"red", "green", "white"}
+        ]
+        if festive_palette:
+            palette = festive_palette
 
     colors: list[list[int]] = []
     updates: list[dict] = []
@@ -1525,6 +1536,16 @@ def plan_variegated_colors(
     palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
     if not palette:
         palette = [[255, 255, 255]]
+
+    # Respect festive_only: for Christmas, limit to red/green/white colors.
+    festive = bool(options.get("festive_only", True))
+    if festive and holiday_id == "christmas":
+        resolved = [resolve_color(c) for c in palette]
+        festive_palette = [
+            c for c in resolved if color_kind(c) in {"red", "green", "white"}
+        ]
+        if festive_palette:
+            palette = festive_palette
 
     colors: list[list[int]] = []
 
