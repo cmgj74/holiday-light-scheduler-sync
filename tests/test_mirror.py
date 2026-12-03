@@ -115,6 +115,12 @@ class MirrorPayloadTests(unittest.TestCase):
         payload = m.mirror_payload(state, {"leds": {"count": 5}}, 12, False)
         self.assertNotIn("pal", payload["seg"][0])
 
+    def test_brightness_can_be_omitted(self):
+        state = {"on": True, "bri": 100, "seg": [{"fx": 3, "col": [[1, 2, 3]]}]}
+        payload = m.mirror_payload(state, {"leds": {"count": 5}}, 12, True, False)
+        self.assertNotIn("bri", payload)
+        self.assertTrue(payload["on"])
+
 
 if __name__ == "__main__":
     unittest.main()

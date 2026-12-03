@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.27||
+- Add **Mirror brightness to secondary WLED hosts** toggle (on by default): copy-mode mirroring sends `bri` from the main controller only when the toggle is on. Turn it off to keep each secondary's brightness independent — on/off, segments, effect, and palette still mirror. With the toggle off the state payload omits `bri` entirely instead of sending `null`.
 ## 0.3.26||
 - Fix: config flow and coordinator no longer fail when `/eaveglow.json` is intermittently unavailable — it is now non-fatal; only `/json` is required to connect/poll
 ## 0.3.25||

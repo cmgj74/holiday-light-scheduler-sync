@@ -152,9 +152,11 @@ def mirror_payload(
     if include_palette:
         mirrored["pal"] = int(palette_id)
 
-    return {
+    payload: dict[str, Any] = {
         "on": bool(state.get("on", True)),
-        "bri": int(state.get("bri") or 128) if include_brightness else None,
         "transition": 0,
         "seg": [mirrored],
     }
+    if include_brightness:
+        payload["bri"] = int(state.get("bri") or 128)
+    return payload

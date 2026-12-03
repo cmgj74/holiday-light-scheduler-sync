@@ -24,6 +24,7 @@ from .const import (
     CONF_LOOK_MODE,
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
+    CONF_MIRROR_BRIGHTNESS,
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     CONF_PALETTE_AUTO_SYNC,
@@ -229,6 +230,7 @@ class HolidayLightScheduler:
         if not hosts:
             return
         sync_palettes = bool(options.get(CONF_MIRROR_PALETTES, True))
+        sync_brightness = bool(options.get(CONF_MIRROR_BRIGHTNESS, True))
         session = async_get_clientsession(self.hass)
         main_base = f"http://{self.coordinator.host}"
         if options.get(CONF_PALETTE_AUTO_SYNC, True):
@@ -269,7 +271,9 @@ class HolidayLightScheduler:
                     palette_id = main_palette
                 else:
                     palette_id = choose_palette_id(main_palette, custom_ids, names, target_custom)
-                payload = mirror_payload(main_state, target_info, palette_id, sync_palettes)
+                payload = mirror_payload(
+                    main_state, target_info, palette_id, sync_palettes, sync_brightness
+                )
                 async with session.post(
                     f"{base}/json/state",
                     json=payload,

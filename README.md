@@ -4,7 +4,7 @@ Home Assistant custom integration for Eaveglow-driven WLED and Govee holiday lig
 
 ## Status
 
-Current release: **v0.3.26**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
+Current release: **v0.3.27**. Marketplace/HACS-ready, documented and covered by a GitHub Actions test workflow.
 
 ## What it does
 
@@ -66,6 +66,12 @@ Mirror hosts default to copy mode; per_led is opt-in per host.
 **Sync palettes to mirrored WLED hosts** is on by default. If a secondary has
 the same custom palette file, the exact palette ID is copied. Otherwise the
 palette is mapped to the closest built-in palette by color family.
+
+**Mirror brightness to secondary WLED hosts** is on by default. With it on,
+copy-mode mirroring sends `bri` from the main controller so secondaries follow
+its brightness. Turn it off to keep each secondary's brightness independent —
+on/off, segments, effect, and palette still mirror, only the brightness is
+left alone.
 
 **Auto-sync palette files to secondary WLED hosts** is on by default. On each
 look cycle, the integration compares the main controller's 24 custom palette
