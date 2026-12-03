@@ -253,7 +253,7 @@ class HolidayLightScheduler:
                 target_info = await _get_json(session, f"{base}/json/info")
 
                 if mode == "per_led":
-                    await self._mirror_per_led(session, base, target_info, options, data)
+                    await self._mirror_per_led(session, base, target_info, options, data, main_state, sync_brightness)
                     continue
 
                 target_palettes = await _get_json(session, f"{base}/json/palettes")
@@ -294,6 +294,8 @@ class HolidayLightScheduler:
         target_info: dict,
         options: dict,
         data: dict,
+        main_state: dict | None = None,
+        sync_brightness: bool = True,
     ) -> None:
         """Set each LED on a per-LED mirror host to a random holiday color."""
         led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
@@ -315,12 +317,15 @@ class HolidayLightScheduler:
                     "len": 1,
                     "fx": 0,
                     "col": [color],
-                    "bri": 255,
                     "on": True,
                 }
             )
 
-        payload = {"on": True, "bri": 255, "seg": segments}
+        main_bri = int((main_state or {}).get("bri") or 255)
+        payload_bri = main_bri if sync_brightness else None
+        payload: dict = {"on": True, "seg": segments}
+        if payload_bri is not None:
+            payload["bri"] = payload_bri
         async with session.post(
             f"{base}/json/state",
             json=payload,

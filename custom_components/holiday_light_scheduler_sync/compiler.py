@@ -338,11 +338,9 @@ def color_kind(color: list[int]) -> str:
 
 
 def has_festive_colors(name: str) -> bool:
-    """A palette qualifies if it has both red and green (traditional Christmas colors).
-    Red+white alone (candy-cane style) is excluded to avoid white-heavy palettes.
-    """
+    """A palette qualifies if it has red+green OR red+white (traditional AND candy-cane Christmas colors)."""
     kinds = {color_kind(c) for c in stops_for(name)}
-    return "red" in kinds and "green" in kinds
+    return ("red" in kinds and "green" in kinds) or ("red" in kinds and "white" in kinds)
 
 
 def limit_festive_palettes(recipes: list[dict], holiday_id: str, enabled: bool) -> list[dict]:
@@ -1430,12 +1428,11 @@ def plan_static_colors(
                 "len": seg.get("len", 0),
                 "fx": 0,
                 "col": [color],
-                "bri": 255,
                 "on": True,
             }
         )
 
-    payload = {"on": True, "bri": 255, "seg": updates}
+    payload = {"on": True, "bri": int(state.get("bri") or 255), "seg": updates}
     summary = f"static colors ({holiday_id})"
 
     return {
@@ -1501,7 +1498,7 @@ def plan_variegated_colors(
             seg_id += 1
             pos += 1
 
-    payload = {"on": True, "bri": 255, "seg": updates}
+    payload = {"on": True, "bri": int(state.get("bri") or 255), "seg": updates}
     summary = f"variegated colors ({holiday_id})"
 
     return {

@@ -23,6 +23,7 @@ w = _load_module(
 
 SNAPSHOT = {
     "state": {
+        "bri": 128,
         "seg": [
             {"id": 0, "n": "Lower Side", "start": 0, "stop": 10, "len": 10},
             {"id": 1, "n": "Lower Front 1", "start": 10, "stop": 20, "len": 10},
@@ -40,7 +41,7 @@ class PlanVariegatedColorsTests(unittest.TestCase):
         self.assertEqual(result["season"], "christmas")
         self.assertIn("payload", result)
         self.assertEqual(result["payload"]["on"], True)
-        self.assertEqual(result["payload"]["bri"], 255)
+        self.assertEqual(result["payload"]["bri"], 128)
 
     def test_each_led_gets_own_subsegment(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
