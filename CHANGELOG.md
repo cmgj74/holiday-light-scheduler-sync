@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.37||
+- Variegated colors: one WLED segment per original segment using the per-LED `i` array ([start, "RRGGBB", ...], fx 0) instead of one sub-segment per LED, keeping POST bodies small enough to avoid WLED's 413 "payload too large" error on large strips
+- Chunk large strips across multiple payloads so any single segment over 300 LEDs is split into POST bodies under WLED's ~16 KB limit
+
 ## 0.3.36||
 - active_holiday returns a matched special date even when its looks list is empty, so special-date looks no longer fall through to seasons → normal/white
 - Unknown-color warning now goes to the HA logger instead of stderr (compiler.py)
