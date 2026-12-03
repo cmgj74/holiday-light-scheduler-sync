@@ -338,9 +338,11 @@ def color_kind(color: list[int]) -> str:
 
 
 def has_festive_colors(name: str) -> bool:
-    """A palette qualifies if it has red+green or red+white, blue allowed."""
+    """A palette qualifies if it has both red and green (traditional Christmas colors).
+    Red+white alone (candy-cane style) is excluded to avoid white-heavy palettes.
+    """
     kinds = {color_kind(c) for c in stops_for(name)}
-    return ("red" in kinds and "green" in kinds) or ("red" in kinds and "white" in kinds)
+    return "red" in kinds and "green" in kinds
 
 
 def limit_festive_palettes(recipes: list[dict], holiday_id: str, enabled: bool) -> list[dict]:
