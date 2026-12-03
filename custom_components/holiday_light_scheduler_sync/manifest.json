@@ -7,6 +7,6 @@
   "requirements": [],
   "dependencies": [],
   "homeassistant": "2026.11.0",
-  "version": "0.3.32",
+  "version": "0.3.33",
   "iot_class": "local_polling"
 }

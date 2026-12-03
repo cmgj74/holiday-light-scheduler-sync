@@ -86,6 +86,13 @@ DEFAULT_OPTIONS = {
         "easter": ["pink", "yellow", "purple", "lime"],
         "st_patricks": ["green", "lime"],
         "july_4th": ["red", "white", "blue"],
+        "diwali": ["orange", "gold", "yellow", "red"],
+        "hanukkah": ["blue", "white", "silver"],
+        "mardi_gras": ["purple", "green", "gold"],
+        "memorial_day": ["red", "white", "blue"],
+        "new_year": ["gold", "silver", "black", "white"],
+        "pride": ["red", "orange", "yellow", "green", "blue", "purple"],
+        "cinco_de_mayo": ["red", "white", "green", "orange", "pink"],
         "normal": ["white", "warm_white", "cool_white"],
     },
 }

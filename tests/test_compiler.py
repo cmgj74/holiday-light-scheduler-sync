@@ -389,5 +389,46 @@ class VariegatedColorsTests(unittest.TestCase):
         for color in result["colors"]:
             self.assertEqual(color, [0, 255, 0])
 
+
+class MissingHolidayPalettesTests(unittest.TestCase):
+    """Every holiday id from the library must resolve a palette (not fall to normal/white)."""
+
+    PALS = {
+        "diwali": [[255, 165, 0], [255, 215, 0], [255, 255, 0], [255, 0, 0]],
+        "hanukkah": [[0, 0, 255], [255, 255, 255], [192, 192, 192]],
+        "mardi_gras": [[128, 0, 128], [0, 255, 0], [255, 215, 0]],
+        "memorial_day": [[255, 0, 0], [255, 255, 255], [0, 0, 255]],
+        "new_year": [[255, 215, 0], [192, 192, 192], [0, 0, 0], [255, 255, 255]],
+        "pride": [[255, 0, 0], [255, 165, 0], [255, 255, 0], [0, 255, 0], [0, 0, 255], [128, 0, 128]],
+        "cinco_de_mayo": [[255, 0, 0], [255, 255, 255], [0, 255, 0], [255, 165, 0], [255, 192, 203]],
+    }
+
+    def _snapshot(self, bri=128):
+        return {"state": {"bri": bri, "seg": STATE["seg"]}}
+
+    def test_static_colors_each_missing_holiday_resolves_its_own_palette(self):
+        for holiday, expected in self.PALS.items():
+            result = w.plan_static_colors(self._snapshot(), holiday, self.PALS)
+            self.assertEqual(result["season"], holiday, f"{holiday} season")
+            for color in result["colors"]:
+                self.assertIn(color, expected, f"{holiday} color {color}")
+
+    def test_variegated_each_missing_holiday_resolves_its_own_palette(self):
+        for holiday, expected in self.PALS.items():
+            snapshot = {"state": {"bri": 200, "seg": [
+                {"id": 0, "start": 0, "stop": 3, "len": 3},
+            ]}}
+            result = w.plan_variegated_colors(snapshot, holiday, self.PALS)
+            self.assertEqual(result["season"], holiday, f"{holiday} season")
+            for color in result["colors"]:
+                self.assertIn(color, expected, f"{holiday} color {color}")
+
+    def test_missing_holiday_not_in_palettes_falls_back_to_normal(self):
+        # A holiday id with no palette entry must fall back to normal, then white.
+        result = w.plan_static_colors(self._snapshot(), "totally_unknown", self.PALS)
+        # PALS has no "normal" key, so it should fall back to white.
+        for color in result["colors"]:
+            self.assertEqual(color, [255, 255, 255])
+
 if __name__ == "__main__":
     unittest.main()

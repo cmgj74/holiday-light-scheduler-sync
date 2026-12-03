@@ -150,6 +150,7 @@ class HolidayLightScheduler:
         settings = data.get("settings", {}) or {}
         active = active_holiday(dt_util.now().date(), holidays, settings)
         season = active["id"] if active else "normal"
+        data["season"] = season
         options = self._options()
         look_mode = options.get(CONF_LOOK_MODE, DEFAULT_OPTIONS[CONF_LOOK_MODE])
         rng = random.Random()

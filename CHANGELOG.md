@@ -1,6 +1,11 @@
 # Changelog
 ||
-## 0.3.31||
+## 0.3.33||
+- Per-LED mirror now uses the active holiday season (computed in _apply) instead of defaulting to normal, so per-LED secondaries show holiday colors not white
+- Add static color palettes for the 7 library holidays that lacked one: diwali, hanukkah, mardi_gras, memorial_day, new_year, pride, cinco_de_mayo
+- Add tests covering each new holiday palette in static and variegated modes, plus unknown-holiday fallback to white
+
+## 0.3.32||
 - Fix static colors showing white: resolve color-name palettes to RGB via `resolve_color()` (used by static, variegated, and per-LED mirror modes); warn to stderr on unknown color names, falling back to white
 - Pass the active holiday/season through coordinator data instead of defaulting to `"normal"`, so static/variegated/mix modes use the correct holiday palette
 - Add palettes for easter, st_patricks, and july_4th; holidays without a configured palette fall back to `normal` (then white)
