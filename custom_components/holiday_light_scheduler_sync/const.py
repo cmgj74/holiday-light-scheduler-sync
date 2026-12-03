@@ -83,6 +83,9 @@ DEFAULT_OPTIONS = {
         "halloween": ["orange", "purple", "black", "gold"],
         "thanksgiving": ["orange", "brown", "gold", "sienna"],
         "valentines": ["red", "pink", "magenta", "black"],
+        "easter": ["pink", "yellow", "purple", "lime"],
+        "st_patricks": ["green", "lime"],
+        "july_4th": ["red", "white", "blue"],
         "normal": ["white", "warm_white", "cool_white"],
     },
 }

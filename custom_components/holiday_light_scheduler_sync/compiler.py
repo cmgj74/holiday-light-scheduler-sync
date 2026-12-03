@@ -29,7 +29,6 @@ import sys
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
-
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
@@ -109,7 +108,11 @@ def resolve_color(entry) -> list[int]:
     Falls back to white for unknown names.
     """
     if isinstance(entry, str):
-        return list(_COLOR_NAMES.get(entry.lower(), [255, 255, 255]))
+        rgb = _COLOR_NAMES.get(entry.lower())
+        if rgb is None:
+            print(f"warning: unknown static color name {entry!r}; falling back to white", file=sys.stderr)
+            return [255, 255, 255]
+        return list(rgb)
     return list(entry)
 
 # Coordinated moods: pick one per run, then a different palette from it for
@@ -378,9 +381,9 @@ def color_kind(color: list[int]) -> str:
 
 
 def has_festive_colors(name: str) -> bool:
-    """A palette qualifies if it has red+green OR red+white (traditional AND candy-cane Christmas colors)."""
+    """True when a look's palette is red/green-themed enough for festive filtering."""
     kinds = {color_kind(c) for c in stops_for(name)}
-    return ("red" in kinds and "green" in kinds) or ("red" in kinds and "white" in kinds)
+    return "red" in kinds and "green" in kinds
 
 
 def limit_festive_palettes(recipes: list[dict], holiday_id: str, enabled: bool) -> list[dict]:

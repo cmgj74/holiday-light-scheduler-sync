@@ -320,5 +320,74 @@ class PlanLookTests(unittest.TestCase):
         self.assertEqual(result["payload"]["on"], True)
 
 
+class StaticColorsTests(unittest.TestCase):
+    def test_resolve_color_name(self):
+        self.assertEqual(w.resolve_color("red"), [255, 0, 0])
+        self.assertEqual(w.resolve_color("GOLD"), [255, 215, 0])
+
+    def test_resolve_color_rgb_list(self):
+        self.assertEqual(w.resolve_color([1, 2, 3]), [1, 2, 3])
+
+    def test_resolve_color_unknown_falls_back_to_white(self):
+        self.assertEqual(w.resolve_color("notacolor"), [255, 255, 255])
+
+    def test_static_colors_uses_holiday_palette(self):
+        snapshot = {"state": {"bri": 128, "seg": STATE["seg"]}}
+        result = w.plan_static_colors(snapshot, "christmas", {
+            "christmas": [[255, 0, 0], [0, 128, 0]],
+            "normal": [[255, 255, 255]],
+        })
+        self.assertEqual(result["season"], "christmas")
+        self.assertEqual(result["mode"], "static_colors")
+        self.assertEqual(result["payload"]["on"], True)
+        self.assertEqual(result["payload"]["bri"], 128)
+        self.assertEqual(len(result["payload"]["seg"]), len(STATE["seg"]))
+        for color in result["colors"]:
+            self.assertIn(color, [[255, 0, 0], [0, 128, 0]])
+
+    def test_static_colors_unknown_holiday_falls_back_to_normal(self):
+        snapshot = {"state": {"bri": 128, "seg": STATE["seg"]}}
+        result = w.plan_static_colors(snapshot, "made_up_holiday", {
+            "christmas": [[255, 0, 0]],
+            "normal": [[0, 255, 0]],
+        })
+        for color in result["colors"]:
+            self.assertEqual(color, [0, 255, 0])
+
+    def test_static_colors_resolves_color_names(self):
+        snapshot = {"state": {"bri": 128, "seg": STATE["seg"]}}
+        result = w.plan_static_colors(snapshot, "july_4th", {
+            "july_4th": ["red", "white", "blue"],
+        })
+        allowed = ([[255, 0, 0], [255, 255, 255], [0, 0, 255]])
+        for color in result["colors"]:
+            self.assertIn(color, allowed)
+
+class VariegatedColorsTests(unittest.TestCase):
+    def test_variegated_splits_into_single_led_subsegments(self):
+        snapshot = {"state": {"bri": 200, "seg": [
+            {"id": 0, "start": 0, "stop": 3, "len": 3},
+        ]}}
+        result = w.plan_variegated_colors(snapshot, "christmas", {
+            "christmas": [[255, 0, 0], [0, 128, 0]],
+        })
+        updates = result["payload"]["seg"]
+        self.assertEqual(len(updates), 3)
+        self.assertTrue(all(u["len"] == 1 for u in updates))
+        self.assertEqual(result["payload"]["bri"], 200)
+        for u in updates:
+            self.assertIn(u["col"][0], [[255, 0, 0], [0, 128, 0]])
+
+    def test_variegated_unknown_holiday_uses_normal(self):
+        snapshot = {"state": {"bri": 200, "seg": [
+            {"id": 0, "start": 0, "stop": 2, "len": 2},
+        ]}}
+        result = w.plan_variegated_colors(snapshot, "no_such_holiday", {
+            "christmas": [[255, 0, 0]],
+            "normal": [[0, 255, 0]],
+        })
+        for color in result["colors"]:
+            self.assertEqual(color, [0, 255, 0])
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,12 @@
 # Changelog
 ||
+## 0.3.31||
+- Fix static colors showing white: resolve color-name palettes to RGB via `resolve_color()` (used by static, variegated, and per-LED mirror modes); warn to stderr on unknown color names, falling back to white
+- Pass the active holiday/season through coordinator data instead of defaulting to `"normal"`, so static/variegated/mix modes use the correct holiday palette
+- Add palettes for easter, st_patricks, and july_4th; holidays without a configured palette fall back to `normal` (then white)
+- Festive palette filter now requires red+green (red+white alone no longer qualifies)
+- Add tests for color-name resolution, static/variegated palettes per holiday, and unknown-holiday fallback
+
 ## 0.3.27||
 - Add **Mirror brightness to secondary WLED hosts** toggle (on by default): copy-mode mirroring sends `bri` from the main controller only when the toggle is on. Turn it off to keep each secondary's brightness independent — on/off, segments, effect, and palette still mirror. With the toggle off the state payload omits `bri` entirely instead of sending `null`.
 ## 0.3.26||

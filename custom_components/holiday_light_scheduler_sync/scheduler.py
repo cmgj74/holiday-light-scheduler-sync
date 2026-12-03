@@ -16,7 +16,14 @@ from homeassistant.helpers.event import async_call_later, async_track_point_in_u
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
-from .compiler import load_palette_stops, plan_look, plan_static_colors, plan_variegated_colors, resolve_color
+from .compiler import (
+    active_holiday,
+    load_palette_stops,
+    plan_look,
+    plan_static_colors,
+    plan_variegated_colors,
+    resolve_color,
+)
 from .const import (
     CONF_CUTOFF_HOUR,
     CONF_CUTOFF_MINUTE,
@@ -139,6 +146,10 @@ class HolidayLightScheduler:
             return self.last_result or {"skipped": "cutoff"}
         await self.coordinator.async_request_refresh()
         data = self.coordinator.data or {}
+        holidays = (data.get("library", {}) or {}).get("holidays", []) or []
+        settings = data.get("settings", {}) or {}
+        active = active_holiday(dt_util.now().date(), holidays, settings)
+        season = active["id"] if active else "normal"
         options = self._options()
         look_mode = options.get(CONF_LOOK_MODE, DEFAULT_OPTIONS[CONF_LOOK_MODE])
         rng = random.Random()
@@ -146,7 +157,7 @@ class HolidayLightScheduler:
         if look_mode == "static":
             result = plan_static_colors(
                 data.get("snapshot", {}),
-                data.get("season", "normal"),
+                season,
                 options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
                 options=options,
             )
@@ -164,13 +175,13 @@ class HolidayLightScheduler:
                 ),
                 plan_static_colors(
                     data.get("snapshot", {}),
-                    data.get("season", "normal"),
+                    season,
                     options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
                     options=options,
                 ),
                 plan_variegated_colors(
                     data.get("snapshot", {}),
-                    data.get("season", "normal"),
+                    season,
                     options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
                     options=options,
                 ),
@@ -178,7 +189,7 @@ class HolidayLightScheduler:
         elif look_mode == "variegated":
             result = plan_variegated_colors(
                 data.get("snapshot", {}),
-                data.get("season", "normal"),
+                season,
                 options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
                 options=options,
             )
