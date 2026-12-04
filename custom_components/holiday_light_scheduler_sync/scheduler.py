@@ -357,11 +357,12 @@ class HolidayLightScheduler:
                 ) as response:
                     response.raise_for_status()
                 # Post-mirror unfreeze: WLED auto-sets frz:true when fx changes,
-                # which can freeze the segment on a black frame. Refreeze-proof.
+                # which can freeze the segment on a black frame. Only touch id+frz
+                # so we don't wipe col/fx/i that the mirror payload just set.
                 try:
                     await session.post(
                         f"{base}/json/state",
-                        json={"seg": [{"id": 0, "frz": False, "on": True}]},
+                        json={"seg": [{"id": 0, "frz": False}]},
                         timeout=aiohttp.ClientTimeout(total=5),
                     )
                 except Exception as post_unfreeze_err:
@@ -427,11 +428,13 @@ class HolidayLightScheduler:
         ) as response:
             response.raise_for_status()
         # Post-mirror unfreeze: WLED auto-sets frz:true when fx changes,
-        # which can freeze the segment on a black frame. Refreeze-proof.
+        # which can freeze the segment on a black frame. Only touch id+frz
+        # so we don't wipe the per-LED "i" array that the mirror payload
+        # just set.
         try:
             await session.post(
                 f"{base}/json/state",
-                json={"seg": [{"id": 0, "frz": False, "on": True}]},
+                json={"seg": [{"id": 0, "frz": False}]},
                 timeout=aiohttp.ClientTimeout(total=5),
             )
         except Exception as post_unfreeze_err:
