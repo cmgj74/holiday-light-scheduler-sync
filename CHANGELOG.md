@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.56||
+- Fix CI test failures: `plan_static_colors()` and `plan_variegated_colors()` test calls were missing the required `settings` first argument, causing 34 TypeError errors on every test run. Added `None` as the `settings` parameter to all call sites in test_compiler.py, test_plan_static_colors.py, and test_plan_variegated_colors.py.
 ## 0.3.55||
 - Remove post-mirror unfreeze: sending `{"seg": [{"id": 0, "frz": false}]}` after a per-LED mirror POST caused WLED to drop the per-LED `i` array and collapse segment 0 back to a single solid color. The mirror payloads already set `frz: false` in the same request, so WLED won't auto-freeze on fx change, and the per-LED colors are preserved. Same removal applied to copy mode.
 ## 0.3.54||

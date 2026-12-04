@@ -44,7 +44,7 @@ def _is_hex(s) -> bool:
 class PlanVariegatedColorsTests(unittest.TestCase):
     def test_returns_variegated_colors_mode_and_payload(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255]]}
-        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
         self.assertEqual(result["mode"], "variegated_colors")
         self.assertEqual(result["season"], "christmas")
         self.assertIn("payload", result)
@@ -55,14 +55,14 @@ class PlanVariegatedColorsTests(unittest.TestCase):
 
     def test_one_segment_update_per_original_segment(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
-        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
         # One update per original segment (3), not one per LED (30).
         self.assertEqual(len(result["payload"]["seg"]), 3)
         self.assertEqual(len(result["colors"]), 30)
 
     def test_each_segment_uses_i_array_fx0(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
-        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
         for seg in result["payload"]["seg"]:
             self.assertEqual(seg["fx"], 0)
             self.assertTrue(seg["on"])
@@ -73,7 +73,7 @@ class PlanVariegatedColorsTests(unittest.TestCase):
 
     def test_i_arrays_cover_full_range(self):
         palettes = {"christmas": [[255, 0, 0]]}
-        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
         segs = result["payload"]["seg"]
         self.assertEqual(segs[0]["i"][0], 0)
         self.assertEqual(len(segs[0]["i"]) - 1, 10)
@@ -87,20 +87,20 @@ class PlanVariegatedColorsTests(unittest.TestCase):
 
     def test_colors_come_from_palette(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
-        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
         palette_set = {tuple(c) for c in palettes["christmas"]}
         for color in result["colors"]:
             self.assertIn(tuple(color), palette_set)
 
     def test_falls_back_to_normal_palette(self):
         palettes = {"normal": [[128, 128, 128]]}
-        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
         expected = [[128, 128, 128]] * 30
         self.assertEqual(result["colors"], expected)
 
     def test_empty_segments(self):
         result = w.plan_variegated_colors(
-            {"state": {}}, "christmas", {"christmas": [[255, 0, 0]]}
+            None, {"state": {}}, "christmas", {"christmas": [[255, 0, 0]]}
         )
         self.assertEqual(result["payload"]["seg"], [])
         self.assertEqual(result["colors"], [])
@@ -108,14 +108,14 @@ class PlanVariegatedColorsTests(unittest.TestCase):
 
     def test_summary_includes_holiday(self):
         palettes = {"christmas": [[255, 0, 0]]}
-        result = w.plan_variegated_colors(SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
         self.assertIn("christmas", result["summary"])
 
     def test_chunks_large_strips_under_led_limit(self):
         # 700 LEDs across one segment -> ceil(700/1000) = 1 chunk
         snapshot = {"state": {"bri": 255, "seg": [{"id": 0, "start": 0, "stop": 700, "len": 700}]}}
         palettes = {"christmas": [[255, 0, 0]]}
-        result = w.plan_variegated_colors(snapshot, "christmas", palettes)
+        result = w.plan_variegated_colors(None, snapshot, "christmas", palettes)
         self.assertEqual(len(result["colors"]), 700)
         self.assertEqual(len(result["payloads"]), 1)
         # every LED is covered exactly once across chunks
@@ -128,7 +128,7 @@ class PlanVariegatedColorsTests(unittest.TestCase):
     def test_unknown_holiday_uses_normal(self):
         snapshot = {"state": {"bri": 200, "seg": [{"id": 0, "start": 0, "stop": 2, "len": 2}]}}
         result = w.plan_variegated_colors(
-            snapshot, "no_such_holiday", {"christmas": [[255, 0, 0]], "normal": [[0, 255, 0]]}
+            None, snapshot, "no_such_holiday", {"christmas": [[255, 0, 0]], "normal": [[0, 255, 0]]}
         )
         self.assertEqual(result["colors"], [[0, 255, 0], [0, 255, 0]])
 

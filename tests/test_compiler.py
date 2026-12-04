@@ -333,7 +333,7 @@ class StaticColorsTests(unittest.TestCase):
 
     def test_static_colors_uses_holiday_palette(self):
         snapshot = {"state": {"bri": 128, "seg": STATE["seg"]}}
-        result = w.plan_static_colors(snapshot, "christmas", {
+        result = w.plan_static_colors(None, snapshot, "christmas", {
             "christmas": [[255, 0, 0], [0, 128, 0]],
             "normal": [[255, 255, 255]],
         })
@@ -347,7 +347,7 @@ class StaticColorsTests(unittest.TestCase):
 
     def test_static_colors_unknown_holiday_falls_back_to_normal(self):
         snapshot = {"state": {"bri": 128, "seg": STATE["seg"]}}
-        result = w.plan_static_colors(snapshot, "made_up_holiday", {
+        result = w.plan_static_colors(None, snapshot, "made_up_holiday", {
             "christmas": [[255, 0, 0]],
             "normal": [[0, 255, 0]],
         })
@@ -356,7 +356,7 @@ class StaticColorsTests(unittest.TestCase):
 
     def test_static_colors_resolves_color_names(self):
         snapshot = {"state": {"bri": 128, "seg": STATE["seg"]}}
-        result = w.plan_static_colors(snapshot, "july_4th", {
+        result = w.plan_static_colors(None, snapshot, "july_4th", {
             "july_4th": ["red", "white", "blue"],
         })
         allowed = ([[255, 0, 0], [255, 255, 255], [0, 0, 255]])
@@ -376,7 +376,7 @@ class VariegatedColorsTests(unittest.TestCase):
         snapshot = {"state": {"bri": 200, "seg": [
             {"id": 0, "start": 0, "stop": 3, "len": 3},
         ]}}
-        result = w.plan_variegated_colors(snapshot, "christmas", {
+        result = w.plan_variegated_colors(None, snapshot, "christmas", {
             "christmas": [[255, 0, 0], [0, 128, 0]],
         })
         updates = result["payload"]["seg"]
@@ -397,7 +397,7 @@ class VariegatedColorsTests(unittest.TestCase):
         snapshot = {"state": {"bri": 200, "seg": [
             {"id": 0, "start": 0, "stop": 2, "len": 2},
         ]}}
-        result = w.plan_variegated_colors(snapshot, "no_such_holiday", {
+        result = w.plan_variegated_colors(None, snapshot, "no_such_holiday", {
             "christmas": [[255, 0, 0]],
             "normal": [[0, 255, 0]],
         })
@@ -412,7 +412,7 @@ class VariegatedColorsTests(unittest.TestCase):
             {"id": 0, "start": 0, "stop": 3, "len": 3},
             {"id": 1, "start": 4, "stop": 9, "len": 5},
         ]}}
-        result = w.plan_variegated_colors(snapshot, "christmas", {
+        result = w.plan_variegated_colors(None, snapshot, "christmas", {
             "christmas": [[255, 0, 0], [0, 128, 0]],
         })
         updates = result["payload"]["seg"]
@@ -445,7 +445,7 @@ class MissingHolidayPalettesTests(unittest.TestCase):
 
     def test_static_colors_each_missing_holiday_resolves_its_own_palette(self):
         for holiday, expected in self.PALS.items():
-            result = w.plan_static_colors(self._snapshot(), holiday, self.PALS)
+            result = w.plan_static_colors(None, self._snapshot(), holiday, self.PALS)
             self.assertEqual(result["season"], holiday, f"{holiday} season")
             for color in result["colors"]:
                 self.assertIn(color, expected, f"{holiday} color {color}")
@@ -455,14 +455,14 @@ class MissingHolidayPalettesTests(unittest.TestCase):
             snapshot = {"state": {"bri": 200, "seg": [
                 {"id": 0, "start": 0, "stop": 3, "len": 3},
             ]}}
-            result = w.plan_variegated_colors(snapshot, holiday, self.PALS)
+            result = w.plan_variegated_colors(None, snapshot, holiday, self.PALS)
             self.assertEqual(result["season"], holiday, f"{holiday} season")
             for color in result["colors"]:
                 self.assertIn(color, expected, f"{holiday} color {color}")
 
     def test_missing_holiday_not_in_palettes_falls_back_to_normal(self):
         # A holiday id with no palette entry must fall back to normal, then white.
-        result = w.plan_static_colors(self._snapshot(), "totally_unknown", self.PALS)
+        result = w.plan_static_colors(None, self._snapshot(), "totally_unknown", self.PALS)
         # PALS has no "normal" key, so it should fall back to white.
         for color in result["colors"]:
             self.assertEqual(color, [255, 255, 255])
