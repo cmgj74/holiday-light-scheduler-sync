@@ -404,9 +404,33 @@ class HolidayLightScheduler:
         rng = random.Random()
 
         hex_colors: list[str] = []
-        for _ in range(led_count):
-            color = resolve_color(rng.choice(palette))
+
+        # Build a deduplicated, shuffled palette so colors are dealt
+        # round-robin: each color is used at most once before any repeat,
+        # and repeats only happen when LEDs outnumber available colors.
+        palette_colors: list[list[int]] = []
+        seen: set = set()
+        for entry in palette:
+            c = resolve_color(entry)
+            key = tuple(c)
+            if key not in seen:
+                seen.add(key)
+                palette_colors.append(c)
+        if not palette_colors:
+            palette_colors = [[255, 255, 255]]
+        rng.shuffle(palette_colors)
+        n_colors = len(palette_colors)
+
+        previous_color: list[int] | None = None
+        for led_index in range(led_count):
+            color = palette_colors[led_index % n_colors]
+            # Keep adjacent LEDs from matching: if this color equals the
+            # previous LED's color and we have >= 2 distinct colors, advance
+            # one more in the cycle so the next color differs.
+            if previous_color is not None and color == previous_color and n_colors > 1:
+                color = palette_colors[(led_index + 1) % n_colors]
             hex_colors.append(rgb_to_hex(color))
+            previous_color = color
 
         # Chunk so each POST body stays under WLED's request limit.
         updates: list[dict] = []

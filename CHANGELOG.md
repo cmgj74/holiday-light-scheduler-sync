@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.60||
+- Per-LED mirror (`_mirror_per_led`, runs for per-LED hosts in any look mode) now deals colors from a shuffled, deduplicated palette round-robin: each color is used at most once before any repeat, repeats only happen when LEDs outnumber available colors, and adjacent LEDs are guaranteed different colors. Previously picked purely random colors per LED, so same-colored LEDs could touch and colors could repeat unnecessarily.
 ## 0.3.59||
 - Per-LED variegated colors now deal from a shuffled palette round-robin: each color is used at most once before any repeat, and repeats only happen when LEDs outnumber available colors. Adjacent LEDs are guaranteed different colors (colors never touch), so no two same-colored LEDs sit side by side.
 ## 0.3.58||
