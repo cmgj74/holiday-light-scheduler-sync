@@ -358,10 +358,12 @@ class HolidayLightScheduler:
                     response.raise_for_status()
                 # Post-mirror unfreeze: WLED auto-freezes segments on fx
                 # change, overriding frz:false sent in the same payload.
-                # Resend the same segment config after the freeze has taken
-                # effect so frz:false is honored and segment settings (col,
-                # i, on, etc.) are preserved — a partial {"frz": False} would
-                # wipe those fields.
+                # Give WLED a moment to process the mirror POST and apply
+                # its auto-freeze, then resend the full segment config so
+                # frz:false is honored and segment settings (col, i, on,
+                # etc.) are preserved — a partial {"frz": False} would wipe
+                # those fields.
+                await asyncio.sleep(0.2)
                 try:
                     await session.post(
                         f"{base}/json/state",
@@ -431,9 +433,11 @@ class HolidayLightScheduler:
         ) as response:
             response.raise_for_status()
         # Post-mirror unfreeze: WLED auto-freezes segments on fx change,
-        # overriding frz:false in the same payload. Resend the same segment
-        # updates after the freeze has taken effect so frz:false is honored
-        # and per-LED "i" colors are preserved.
+        # overriding frz:false in the same payload. Give WLED a moment to
+        # process the mirror POST and apply its auto-freeze, then resend
+        # the same segment updates so frz:false is honored and per-LED "i"
+        # colors are preserved.
+        await asyncio.sleep(0.2)
         try:
             await session.post(
                 f"{base}/json/state",

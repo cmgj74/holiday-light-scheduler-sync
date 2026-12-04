@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.58||
+- Fix WLED secondary controllers still freezing (frz:true) after "Apply look now" on v0.3.57: the post-mirror unfreeze fired immediately after the mirror POST while WLED was still processing it, so the unfreeze was lost. Added a 0.2s delay before the post-mirror unfreeze in both copy mode and per-LED mode, giving WLED time to apply its auto-freeze before the unfreeze resends the full segment config with frz:false.
 ## 0.3.57||
 - Fix WLED secondary controllers freezing on "Apply look now": WLED auto-sets frz:true whenever fx changes, overriding frz:false sent in the same mirror payload. Added a post-mirror unfreeze that resends the full segment config (including per-LED "i" colors and segment col/on/fx) after WLED's auto-freeze has taken effect, so frz:false is honored and per-LED colors are preserved. Applies to both copy mode and per-LED mirror mode.
 ## 0.3.56||
