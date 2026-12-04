@@ -16,7 +16,8 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_file_location
 from unittest.mock import MagicMock, patch
 
-COMPONENT = "/Users/cmgj/Documents/GIT/holiday-light-scheduler-sync/custom_components/holiday_light_scheduler_sync"
+from pathlib import Path
+COMPONENT = str(Path(__file__).resolve().parents[1] / "custom_components" / "holiday_light_scheduler_sync")
 
 # --- Stub homeassistant so coordinator.py imports without HA installed -------
 ha = types.ModuleType("homeassistant")
