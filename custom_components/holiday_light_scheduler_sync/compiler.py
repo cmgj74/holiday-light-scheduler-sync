@@ -1579,6 +1579,25 @@ def plan_variegated_colors(
 
     colors: list[list[int]] = []
 
+    # Build a deduplicated, shuffled palette so colors are dealt round-robin:
+    # each color is used at most once before any repeats, and repeats only
+    # happen when there are more LEDs than colors.
+    palette_colors: list[list[int]] = []
+    seen: set = set()
+    for entry in palette:
+        c = resolve_color(entry)
+        key = tuple(c)
+        if key not in seen:
+            seen.add(key)
+            palette_colors.append(c)
+    if not palette_colors:
+        palette_colors = [[255, 255, 255]]
+    rng.shuffle(palette_colors)
+    n_colors = len(palette_colors)
+
+    # Global LED counter for round-robin distribution across all segments.
+    led_counter = 0
+
     # Collect one entry per LED: (seg_id, position, hex_color), ordered by
     # segment then position so each segment's LEDs stay contiguous.
     seg_start_by_id: dict[int, int] = {}
@@ -1592,10 +1611,16 @@ def plan_variegated_colors(
         seg_start_by_id[seg_id] = start
         pos = start
         while pos < stop:
-            color = resolve_color(rng.choice(palette))
+            color = palette_colors[led_counter % n_colors]
+            # Keep adjacent LEDs from matching: if this color equals the
+            # previous LED's color and we have >= 2 distinct colors, advance
+            # one more in the cycle so the next color differs.
+            if colors and color == colors[-1] and n_colors > 1:
+                color = palette_colors[(led_counter + 1) % n_colors]
             colors.append(color)
             led_entries.append((seg_id, pos, rgb_to_hex(color)))
             pos += 1
+            led_counter += 1
 
     # Chunk into payloads of at most chunk_size LEDs each. A single segment
     # larger than the limit is split across multiple chunks, each with its

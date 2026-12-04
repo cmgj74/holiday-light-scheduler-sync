@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.59||
+- Per-LED variegated colors now deal from a shuffled palette round-robin: each color is used at most once before any repeat, and repeats only happen when LEDs outnumber available colors. Adjacent LEDs are guaranteed different colors (colors never touch), so no two same-colored LEDs sit side by side.
 ## 0.3.58||
 - Fix WLED secondary controllers still freezing (frz:true) after "Apply look now" on v0.3.57: the post-mirror unfreeze fired immediately after the mirror POST while WLED was still processing it, so the unfreeze was lost. Added a 0.2s delay before the post-mirror unfreeze in both copy mode and per-LED mode, giving WLED time to apply its auto-freeze before the unfreeze resends the full segment config with frz:false.
 ## 0.3.57||
