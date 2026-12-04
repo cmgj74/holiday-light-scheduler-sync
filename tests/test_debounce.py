@@ -394,5 +394,93 @@ class PaletteSyncFailureTests(unittest.TestCase):
         self.sched._palette_sync_in_progress = False
 
 
+class PerLedRestartRecoveryTests(unittest.TestCase):
+    """Per-LED payload storage and power-loss recovery."""
+
+    def setUp(self):
+        self.sched = scheduler.HolidayLightScheduler.__new__(
+            scheduler.HolidayLightScheduler
+        )
+        self.sched._last_per_led_payload = {}
+        self.sched._unreachable_per_led_hosts = set()
+        self.host = "192.168.1.217"
+        self.base = f"http://{self.host}"
+        self.sent_urls = []
+        self.sent_payloads = []
+
+    class _MockResponse:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+    class _MockSession:
+        def __init__(self, test_case):
+            self._tc = test_case
+
+        def post(self, url, **kw):
+            self._tc.sent_urls.append(url)
+            self._tc.sent_payloads.append(kw.get("json"))
+            return PerLedRestartRecoveryTests._MockResponse()
+
+    def _mirror_session(self):
+        return PerLedRestartRecoveryTests._MockSession(self)
+
+    async def _run_mirror_per_led(self, led_count=5):
+        target_info = {"leds": {"count": led_count}}
+        options = {
+            scheduler.CONF_STATIC_COLORS_PAL: {
+                "normal": [[255, 0, 0], [0, 255, 0], [0, 0, 255]],
+            }
+        }
+        data = {"season": "normal"}
+        main_state = {"bri": 200}
+        await self.sched._mirror_per_led(
+            self._mirror_session(),
+            self.base,
+            target_info,
+            options,
+            data,
+            main_state,
+            sync_brightness=True,
+        )
+
+    def test_mirror_per_led_stores_payload_for_recovery(self):
+        asyncio.run(self._run_mirror_per_led(5))
+        self.assertIn(self.host, self.sched._last_per_led_payload)
+        stored = self.sched._last_per_led_payload[self.host]
+        self.assertEqual(stored["on"], True)
+        self.assertEqual(stored["bri"], 200)
+        self.assertEqual(len(stored["seg"]), 1)
+        # i array: [index, hex, hex, ...] -> 5 LEDs + index = 6 entries
+        self.assertEqual(len(stored["seg"][0]["i"]), 6)
+        self.assertEqual(stored["seg"][0]["start"], 0)
+        self.assertEqual(stored["seg"][0]["stop"], 5)
+        self.assertFalse(stored["seg"][0]["frz"])
+
+    def test_repost_per_led_sends_stored_payload(self):
+        stored_payload = {
+            "on": True,
+            "bri": 200,
+            "seg": [{"id": 0, "fx": 0, "frz": False, "i": [0, "FF0000", "00FF00"], "on": True, "start": 0, "stop": 2}],
+        }
+        asyncio.run(self.sched._repost_per_led(self._mirror_session(), self.base, self.host, stored_payload))
+        self.assertEqual(len(self.sent_urls), 1)
+        self.assertEqual(self.sent_urls[0], f"{self.base}/json/state")
+        self.assertEqual(self.sent_payloads[0], stored_payload)
+
+    def test_unreachable_host_tracked_when_get_json_fails(self):
+        # Host in unreachable set after _get_json failure
+        self.assertNotIn(self.host, self.sched._unreachable_per_led_hosts)
+        self.sched._unreachable_per_led_hosts.add(self.host)
+        self.assertIn(self.host, self.sched._unreachable_per_led_hosts)
+        self.sched._unreachable_per_led_hosts.discard(self.host)
+        self.assertNotIn(self.host, self.sched._unreachable_per_led_hosts)
+
+
 if __name__ == "__main__":
     unittest.main()

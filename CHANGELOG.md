@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.61||
+- Restart recovery for per-LED secondaries: tracks each host's reachability; when a per-LED host regains power/connectivity after a smart-plug power cut (e.g. turned off at night), the last per-LED colors are re-sent immediately so the secondary isn't left dark until the next scheduled apply. Stores the last applied per-LED payload per host after every successful mirror POST.
+- Optional per-LED debug log: one line per per-LED apply listing the host, LED count, and hex colors (logged at DEBUG level). Enables easy future comparison with Peek output.
+
 ## 0.3.60||
 - Per-LED mirror (`_mirror_per_led`, runs for per-LED hosts in any look mode) now deals colors from a shuffled, deduplicated palette round-robin: each color is used at most once before any repeat, repeats only happen when LEDs outnumber available colors, and adjacent LEDs are guaranteed different colors. Previously picked purely random colors per LED, so same-colored LEDs could touch and colors could repeat unnecessarily.
 ## 0.3.59||

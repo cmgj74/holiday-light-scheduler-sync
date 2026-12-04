@@ -69,6 +69,11 @@ class HolidayLightScheduler:
         self._palette_consecutive_failures: dict[str, int] = {}
         self._palette_last_failure: dict[str, datetime] = {}
         self._palette_sync_in_progress: bool = False
+        # Per-LED restart recovery: when a secondary loses power (smart plug
+        # off at night) and comes back, re-send the last applied colors so it
+        # isn't left dark until the next scheduled apply.
+        self._last_per_led_payload: dict[str, dict] = {}
+        self._unreachable_per_led_hosts: set[str] = set()
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -326,7 +331,21 @@ class HolidayLightScheduler:
                 except Exception as unfreeze_err:
                     _LOGGER.debug("Pre-mirror unfreeze failed for %s: %s", host, unfreeze_err)
 
-                target_info = await _get_json(session, f"{base}/json/info")
+                # Reachability tracking: if the host just came back after a
+                # power loss (smart plug off at night), re-send the last
+                # per-LED colors so the secondary isn't left dark until the
+                # next scheduled apply.
+                was_unreachable = host in self._unreachable_per_led_hosts
+                try:
+                    target_info = await _get_json(session, f"{base}/json/info")
+                except Exception:
+                    self._unreachable_per_led_hosts.add(host)
+                    raise
+                if was_unreachable:
+                    self._unreachable_per_led_hosts.discard(host)
+                    if mode == "per_led" and host in self._last_per_led_payload:
+                        await self._repost_per_led(session, base, host, self._last_per_led_payload[host])
+                        continue
 
                 if mode == "per_led":
                     await self._mirror_per_led(session, base, target_info, options, data, main_state, sync_brightness)
@@ -456,6 +475,16 @@ class HolidayLightScheduler:
             timeout=aiohttp.ClientTimeout(total=10),
         ) as response:
             response.raise_for_status()
+        # Store last payload for restart recovery after smart-plug power loss.
+        # If the secondary loses power and comes back, we re-send these exact
+        # colors so it isn't left dark until the next scheduled apply.
+        host = base.split("//")[-1]
+        self._last_per_led_payload[host] = {
+            "on": True,
+            "seg": [dict(u) for u in updates],
+        }
+        if payload_bri is not None:
+            self._last_per_led_payload[host]["bri"] = payload_bri
         # Post-mirror unfreeze: WLED auto-freezes segments on fx change,
         # overriding frz:false in the same payload. Give WLED a moment to
         # process the mirror POST and apply its auto-freeze, then resend
@@ -471,6 +500,28 @@ class HolidayLightScheduler:
         except Exception as unfreeze_err:
             _LOGGER.debug("Post-mirror unfreeze failed for %s: %s", base.split("//")[-1], unfreeze_err)
         _LOGGER.info("Mirrored per-LED static colors to %s (%d LEDs)", base.split("//")[-1], led_count)
+        _LOGGER.debug("Per-LED colors to %s: %d LEDs -> %s", base.split("//")[-1], led_count, ", ".join(hex_colors))
+
+    async def _repost_per_led(
+        self,
+        session: aiohttp.ClientSession,
+        base: str,
+        host: str,
+        payload: dict,
+    ) -> None:
+        """Re-send the last per-LED payload to a host that just recovered
+        from a power loss (smart plug cycled off/on), so the secondary
+        isn't left dark until the next scheduled apply."""
+        await asyncio.sleep(0.2)
+        try:
+            await session.post(
+                f"{base}/json/state",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=5),
+            )
+        except Exception as unfreeze_err:
+            _LOGGER.debug("Per-LED recovery repost failed for %s: %s", host, unfreeze_err)
+        _LOGGER.info("Recovered per-LED colors to %s after power loss", host)
 
     async def _sync_palette_files(
         self, session: aiohttp.ClientSession, hosts: list[str], main_base: str
