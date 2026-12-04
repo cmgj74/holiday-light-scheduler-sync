@@ -187,6 +187,7 @@ class HolidayLightScheduler:
 
             if look_mode == "static":
                 result = plan_static_colors(
+                    data.get("settings", {}),
                     data.get("snapshot", {}),
                     season,
                     options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
@@ -205,12 +206,14 @@ class HolidayLightScheduler:
                         custom_palette_ids=data.get("custom_palette_ids", {}),
                     ),
                     plan_static_colors(
+                        data.get("settings", {}),
                         data.get("snapshot", {}),
                         season,
                         options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
                         options=options,
                     ),
                     plan_variegated_colors(
+                        data.get("settings", {}),
                         data.get("snapshot", {}),
                         season,
                         options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
@@ -219,6 +222,7 @@ class HolidayLightScheduler:
                 ])
             elif look_mode == "variegated":
                 result = plan_variegated_colors(
+                    data.get("settings", {}),
                     data.get("snapshot", {}),
                     season,
                     options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),

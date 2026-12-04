@@ -1444,6 +1444,7 @@ def plan_look(
 
 
 def plan_static_colors(
+    settings: dict | None,
     snapshot: dict,
     holiday_id: str,
     palettes: dict[str, list[list[int]]],
@@ -1460,7 +1461,8 @@ def plan_static_colors(
     options = options or {}
     rng = random.Random()
 
-    state = (snapshot or {}).get("state", {})
+    snapshot = ensure_saved_layout(settings, snapshot or {}, dry_run=True)
+    state = snapshot.get("state", {})
     segments = state.get("seg", [])
 
     palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
@@ -1509,6 +1511,7 @@ def plan_static_colors(
 
 
 def plan_variegated_colors(
+    settings: dict | None,
     snapshot: dict,
     holiday_id: str,
     palettes: dict[str, list[list[int]]],
@@ -1532,7 +1535,8 @@ def plan_variegated_colors(
     options = options or {}
     rng = random.Random()
 
-    state = (snapshot or {}).get("state", {})
+    snapshot = ensure_saved_layout(settings, snapshot or {}, dry_run=True)
+    state = snapshot.get("state", {})
     segments = state.get("seg", [])
 
     palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
