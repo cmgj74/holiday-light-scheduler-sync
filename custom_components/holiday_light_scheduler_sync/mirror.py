@@ -156,6 +156,9 @@ def mirror_payload(
         "fx": int(segment.get("fx") or 0),
         "sx": int(segment.get("sx") or 128),
         "ix": int(segment.get("ix") or 128),
+        # Explicitly unfreeze: WLED auto-sets frz:true when fx changes, which
+        # can freeze the segment on a black frame. Tell it to stay unfrozen.
+        "frz": False,
         "col": colors,
     }
     if include_palette:

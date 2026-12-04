@@ -383,7 +383,7 @@ class HolidayLightScheduler:
             # addresses, and index "i" relative to the segment start (0 = the
             # segment's first LED). Without start/stop, WLED falls back to
             # segment 0's existing range, which may not cover the whole strip.
-            updates.append({"id": 0, "fx": 0, "i": [0] + chunk_colors, "on": True,
+            updates.append({"id": 0, "fx": 0, "frz": False, "i": [0] + chunk_colors, "on": True,
                             "start": start, "stop": stop})
 
         main_bri = int((main_state or {}).get("bri") or 255)
