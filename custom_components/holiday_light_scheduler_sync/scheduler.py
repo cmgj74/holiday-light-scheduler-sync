@@ -263,6 +263,11 @@ class HolidayLightScheduler:
                     "colors": result.get("colors", []),
                 },
             )
+            # Give WLED a moment to apply the look before the mirror reads its
+            # state. Without this, the mirror can read the pre-apply (black /
+            # frozen) state and overwrite the secondary, so the first apply
+            # after a preset change goes dark and the second apply succeeds.
+            await asyncio.sleep(0.5)
             await self._mirror(data)
             _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
             self._last_apply_time = dt_util.now()
