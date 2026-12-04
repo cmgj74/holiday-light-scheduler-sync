@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.55||
+- Remove post-mirror unfreeze: sending `{"seg": [{"id": 0, "frz": false}]}` after a per-LED mirror POST caused WLED to drop the per-LED `i` array and collapse segment 0 back to a single solid color. The mirror payloads already set `frz: false` in the same request, so WLED won't auto-freeze on fx change, and the per-LED colors are preserved. Same removal applied to copy mode.
 ## 0.3.54||
 - Fix per-LED mirror showing all lights the same color: the post-mirror unfreeze was sending a segment update (`id`, `frz`, `on`) without the per-LED `i` array, which WLED interpreted as resetting segment 0's colors back to solid. Now sends only `{"seg": [{"id": 0, "frz": false}]}` so frz is cleared without touching `i`, `col`, or `fx`. Same minimal fix applied to the copy-mode post-mirror unfreeze.
 ## 0.3.53||
