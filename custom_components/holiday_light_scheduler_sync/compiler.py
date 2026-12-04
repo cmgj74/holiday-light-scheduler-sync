@@ -1443,6 +1443,24 @@ def plan_look(
     }
 
 
+def _pick_adjacent_safe_color(
+    rng: random.Random,
+    palette: list[list[int]],
+    previous: list[int] | None,
+) -> list[int]:
+    """Pick a palette color that differs from the previous segment's color.
+
+    Keeps adjacent segments from matching, so two same-colored segments don't
+    visually merge into one. Falls back to any palette color when the palette
+    has only one distinct color, since adjacent segments can't be
+    differentiated then.
+    """
+    candidates = [c for c in palette if resolve_color(c) != previous]
+    if not candidates:
+        candidates = palette
+    return resolve_color(rng.choice(candidates))
+
+
 def plan_static_colors(
     settings: dict | None,
     snapshot: dict,
@@ -1481,9 +1499,15 @@ def plan_static_colors(
 
     colors: list[list[int]] = []
     updates: list[dict] = []
-    for seg in segments:
-        color = resolve_color(rng.choice(palette))
+    # Order segments by strip position so adjacent segments (end-to-end on the
+    # physical strip) can be kept different colors. WLED lists segments in
+    # order, but sort to be safe.
+    ordered = sorted(segments, key=lambda s: int(s.get("start", 0) or 0))
+    previous_color: list[int] | None = None
+    for seg in ordered:
+        color = _pick_adjacent_safe_color(rng, palette, previous_color)
         colors.append(color)
+        previous_color = color
         updates.append(
             {
                 "id": seg.get("id"),
