@@ -161,7 +161,7 @@ class HolidayLightCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "snapshot": snapshot,
             "state": snapshot.get("state", {}),
             "effects": effects if isinstance(effects, list) else [],
-            "palettes": palettes if isinstance(palettes, dict) else {},
+            "palettes": palettes if isinstance(palettes, list) else [],
             "fxdata": fxdata if isinstance(fxdata, list) else [],
             "custom_palette_ids": self.custom_palette_ids,
         }
