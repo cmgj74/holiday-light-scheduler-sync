@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.57||
+- Fix WLED secondary controllers freezing on "Apply look now": WLED auto-sets frz:true whenever fx changes, overriding frz:false sent in the same mirror payload. Added a post-mirror unfreeze that resends the full segment config (including per-LED "i" colors and segment col/on/fx) after WLED's auto-freeze has taken effect, so frz:false is honored and per-LED colors are preserved. Applies to both copy mode and per-LED mirror mode.
 ## 0.3.56||
 - Fix CI test failures: `plan_static_colors()` and `plan_variegated_colors()` test calls were missing the required `settings` first argument, causing 34 TypeError errors on every test run. Added `None` as the `settings` parameter to all call sites in test_compiler.py, test_plan_static_colors.py, and test_plan_variegated_colors.py.
 ## 0.3.55||

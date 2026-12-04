@@ -356,6 +356,20 @@ class HolidayLightScheduler:
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as response:
                     response.raise_for_status()
+                # Post-mirror unfreeze: WLED auto-freezes segments on fx
+                # change, overriding frz:false sent in the same payload.
+                # Resend the same segment config after the freeze has taken
+                # effect so frz:false is honored and segment settings (col,
+                # i, on, etc.) are preserved — a partial {"frz": False} would
+                # wipe those fields.
+                try:
+                    await session.post(
+                        f"{base}/json/state",
+                        json=payload,
+                        timeout=aiohttp.ClientTimeout(total=5),
+                    )
+                except Exception as unfreeze_err:
+                    _LOGGER.debug("Post-mirror unfreeze failed for %s: %s", host, unfreeze_err)
                 if sync_palettes:
                     _LOGGER.info("Mirrored look to %s (palette %s)", host, palette_id)
                 else:
@@ -416,6 +430,18 @@ class HolidayLightScheduler:
             timeout=aiohttp.ClientTimeout(total=10),
         ) as response:
             response.raise_for_status()
+        # Post-mirror unfreeze: WLED auto-freezes segments on fx change,
+        # overriding frz:false in the same payload. Resend the same segment
+        # updates after the freeze has taken effect so frz:false is honored
+        # and per-LED "i" colors are preserved.
+        try:
+            await session.post(
+                f"{base}/json/state",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=5),
+            )
+        except Exception as unfreeze_err:
+            _LOGGER.debug("Post-mirror unfreeze failed for %s: %s", base.split("//")[-1], unfreeze_err)
         _LOGGER.info("Mirrored per-LED static colors to %s (%d LEDs)", base.split("//")[-1], led_count)
 
     async def _sync_palette_files(
