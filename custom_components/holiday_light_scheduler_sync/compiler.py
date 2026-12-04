@@ -1085,6 +1085,7 @@ def build_look(state: dict, effects: list[str], palettes: list[str], rng: random
         update = {
             "id": seg_id,
             "on": True,
+            "frz": False,
             "n": seg.get("n") or "",
             "fx": assigned.get(seg_id, 0),
             "sx": max(16, min(250, speed + rng.randint(-10, 10))),
@@ -1488,6 +1489,7 @@ def plan_static_colors(
                 "stop": seg.get("stop", 0),
                 "len": seg.get("len", 0),
                 "fx": 0,
+                "frz": False,
                 "col": [color],
                 "on": True,
             }
@@ -1592,6 +1594,7 @@ def plan_variegated_colors(
                     # Solid effect (fx 0) holds the per-LED colors instead of an
                     # animated effect overwriting them.
                     "fx": 0,
+                    "frz": False,
                     "i": [relative_start] + [c for _, c in entries],
                     "on": True,
                 }
