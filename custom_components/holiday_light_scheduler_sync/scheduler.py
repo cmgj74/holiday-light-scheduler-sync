@@ -312,6 +312,20 @@ class HolidayLightScheduler:
             mode = host_entry.get("mode", "copy")
             try:
                 base = f"http://{host}"
+                # Explicitly unfreeze first: WLED auto-freezes segments on
+                # preset/palette changes, leaving the secondary stuck on
+                # black even though the mirror payload sets frz:false.
+                # Unfreeze ahead of the mirror so it can actually light up.
+                try:
+                    await session.post(
+                        f"{base}/json/state",
+                        json={"seg": [{"id": 0, "frz": False, "on": True}]},
+                        timeout=aiohttp.ClientTimeout(total=5),
+                    )
+                    await asyncio.sleep(0.2)
+                except Exception as unfreeze_err:
+                    _LOGGER.debug("Pre-mirror unfreeze failed for %s: %s", host, unfreeze_err)
+
                 target_info = await _get_json(session, f"{base}/json/info")
 
                 if mode == "per_led":
