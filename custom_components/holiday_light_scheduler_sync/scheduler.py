@@ -68,6 +68,7 @@ class HolidayLightScheduler:
         self._palette_hash: str | None = None
         self._palette_consecutive_failures: dict[str, int] = {}
         self._palette_last_failure: dict[str, datetime] = {}
+        self._palette_sync_in_progress: bool = False
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -281,8 +282,11 @@ class HolidayLightScheduler:
         main_base = f"http://{self.coordinator.host}"
         copy_hosts = [h for h in hosts if h.get("mode", "copy") != "per_led"]
         if options.get(CONF_PALETTE_AUTO_SYNC, True) and copy_hosts:
-            asyncio.create_task(
-                self._sync_palette_files(session, [h["host"] for h in copy_hosts], main_base)
+            self.hass.async_create_background_task(
+                self._sync_palette_files(
+                    session, [h["host"] for h in copy_hosts], main_base
+                ),
+                "holiday_light_scheduler_sync palette sync",
             )
         try:
             main_state = await _get_json(session, f"{main_base}/json/state")
@@ -406,95 +410,102 @@ class HolidayLightScheduler:
         main palettes have not changed.
         """
         now = dt_util.now()
+        if self._palette_sync_in_progress:
+            _LOGGER.debug("Palette sync already in progress; skipping")
+            return
         if (
             self._last_palette_sync is not None
             and (now - self._last_palette_sync).total_seconds() < 300
         ):
             return
 
-        short = aiohttp.ClientTimeout(total=3)
-        cooldown = timedelta(minutes=10)
-        main_files: dict[int, bytes] = {}
-        for slot in range(24):
-            try:
-                preset = await _get_json(
-                    session, f"{main_base}/palette{slot}.json", timeout=short
-                )
-            except Exception:
-                continue
-            if preset.get("n") and preset.get("palette"):
-                main_files[slot] = json.dumps(
-                    preset, sort_keys=True, separators=(",", ":")
-                ).encode()
-        if not main_files:
-            return
-
-        import hashlib
-
-        new_hash = hashlib.sha256(
-            b"".join(main_files[slot] for slot in sorted(main_files))
-        ).hexdigest()
-        if self._palette_hash == new_hash:
-            self._last_palette_sync = now
-            return
-
-        all_succeeded = True
-        for host in hosts:
-            failures = self._palette_consecutive_failures.get(host, 0)
-            if failures >= 2:
-                last_fail = self._palette_last_failure.get(host)
-                if last_fail is not None and now - last_fail < cooldown:
-                    all_succeeded = False
-                    continue
-                # Cooldown elapsed: reset and retry
-                failures = 0
-                self._palette_consecutive_failures[host] = 0
-
-            copied = 0
-            host_failed = False
-            for slot, content in main_files.items():
+        self._palette_sync_in_progress = True
+        try:
+            short = aiohttp.ClientTimeout(total=3)
+            cooldown = timedelta(minutes=10)
+            main_files: dict[int, bytes] = {}
+            for slot in range(24):
                 try:
-                    current = await _get_json(
-                        session, f"http://{host}/palette{slot}.json", timeout=short
+                    preset = await _get_json(
+                        session, f"{main_base}/palette{slot}.json", timeout=short
                     )
-                    if (
-                        json.dumps(current, sort_keys=True, separators=(",", ":")).encode()
-                        == content
-                    ):
-                        continue
-                    form = aiohttp.FormData()
-                    form.add_field(
-                        "data",
-                        content,
-                        filename=f"palette{slot}.json",
-                        content_type="application/json",
-                    )
-                    async with session.post(
-                        f"http://{host}/upload",
-                        data=form,
-                        timeout=short,
-                    ) as response:
-                        response.raise_for_status()
-                    copied += 1
-                except Exception as err:
-                    _LOGGER.warning(
-                        "Palette sync slot %s failed for %s: %s", slot, host, err
-                    )
-                    host_failed = True
-            if host_failed:
-                self._palette_consecutive_failures[host] = failures + 1
-                self._palette_last_failure[host] = now
-                all_succeeded = False
-            else:
-                self._palette_consecutive_failures[host] = 0
-            if copied:
-                _LOGGER.info(
-                    "Auto-synced %s palette file(s) to %s", copied, host
-                )
+                except Exception:
+                    continue
+                if preset.get("n") and preset.get("palette"):
+                    main_files[slot] = json.dumps(
+                        preset, sort_keys=True, separators=(",", ":")
+                    ).encode()
+            if not main_files:
+                return
 
-        # Only advance the hash when every host succeeded, so an offline or
-        # skipped host is retried on the next cycle even if main's palettes
-        # have not changed.
-        if all_succeeded:
-            self._palette_hash = new_hash
-        self._last_palette_sync = now
+            import hashlib
+
+            new_hash = hashlib.sha256(
+                b"".join(main_files[slot] for slot in sorted(main_files))
+            ).hexdigest()
+            if self._palette_hash == new_hash:
+                self._last_palette_sync = now
+                return
+
+            all_succeeded = True
+            for host in hosts:
+                failures = self._palette_consecutive_failures.get(host, 0)
+                if failures >= 2:
+                    last_fail = self._palette_last_failure.get(host)
+                    if last_fail is not None and now - last_fail < cooldown:
+                        all_succeeded = False
+                        continue
+                    # Cooldown elapsed: reset and retry
+                    failures = 0
+                    self._palette_consecutive_failures[host] = 0
+
+                copied = 0
+                host_failed = False
+                for slot, content in main_files.items():
+                    try:
+                        current = await _get_json(
+                            session, f"http://{host}/palette{slot}.json", timeout=short
+                        )
+                        if (
+                            json.dumps(current, sort_keys=True, separators=(",", ":")).encode()
+                            == content
+                        ):
+                            continue
+                        form = aiohttp.FormData()
+                        form.add_field(
+                            "data",
+                            content,
+                            filename=f"palette{slot}.json",
+                            content_type="application/json",
+                        )
+                        async with session.post(
+                            f"http://{host}/upload",
+                            data=form,
+                            timeout=short,
+                        ) as response:
+                            response.raise_for_status()
+                        copied += 1
+                    except Exception as err:
+                        _LOGGER.warning(
+                            "Palette sync slot %s failed for %s: %s", slot, host, err
+                        )
+                        host_failed = True
+                if host_failed:
+                    self._palette_consecutive_failures[host] = failures + 1
+                    self._palette_last_failure[host] = now
+                    all_succeeded = False
+                else:
+                    self._palette_consecutive_failures[host] = 0
+                if copied:
+                    _LOGGER.info(
+                        "Auto-synced %s palette file(s) to %s", copied, host
+                    )
+
+            # Only advance the hash when every host succeeded, so an offline or
+            # skipped host is retried on the next cycle even if main's palettes
+            # have not changed.
+            if all_succeeded:
+                self._palette_hash = new_hash
+            self._last_palette_sync = now
+        finally:
+            self._palette_sync_in_progress = False
