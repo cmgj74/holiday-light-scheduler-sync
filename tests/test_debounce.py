@@ -298,6 +298,7 @@ class PaletteSyncFailureTests(unittest.TestCase):
         self.sched._palette_last_failure = {}
         self.sched._palette_hash = "abc123"
         self.sched._last_palette_sync = None
+        self.sched._palette_sync_in_progress = False
         self.responses = {}
 
     class _MockResponse:
@@ -379,6 +380,18 @@ class PaletteSyncFailureTests(unittest.TestCase):
             self.sched._palette_consecutive_failures.get("192.168.1.10"), 0
         )
         self.assertNotEqual(self.sched._palette_hash, "abc123")
+
+    def test_overlap_guard_skips_concurrent_sync(self):
+        # Sync already in progress: second call returns immediately,
+        # no uploads attempted, hash unchanged.
+        self.sched._palette_sync_in_progress = True
+        self.responses = {"192.168.1.10": {"n": 1, "palette": [[255, 0, 0]]}}
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        self.assertEqual(self.sched._palette_hash, "abc123")
+        self.assertEqual(
+            self.sched._palette_consecutive_failures.get("192.168.1.10", 0), 0
+        )
+        self.sched._palette_sync_in_progress = False
 
 
 if __name__ == "__main__":
