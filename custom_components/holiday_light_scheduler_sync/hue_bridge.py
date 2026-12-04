@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
@@ -11,6 +12,7 @@ from homeassistant.components.scene import DOMAIN as SCENE_DOMAIN
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_registry import RegistryEntry
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_HUE_AUTO,
@@ -28,6 +30,8 @@ from .hue_effects import (
 from .hue_scenes import HUE_SCENE_PREFIX, scene_for_season
 
 _LOGGER = logging.getLogger(__name__)
+
+_HUE_DEBOUNCE_SECONDS = 2.0
 
 
 def discover_hue_entities(hass: HomeAssistant) -> list[str]:
@@ -106,6 +110,7 @@ class HueBridge:
         self.hass = hass
         self.entry = entry
         self._apply_lock = asyncio.Lock()
+        self._last_scene_time: datetime | None = None
 
     @property
     def _options(self) -> dict[str, Any]:
@@ -117,6 +122,16 @@ class HueBridge:
             options = self._options
             if not options.get(CONF_HUE_AUTO, True):
                 return
+
+            if self._last_scene_time is not None:
+                elapsed = (dt_util.now() - self._last_scene_time).total_seconds()
+                if elapsed < _HUE_DEBOUNCE_SECONDS:
+                    _LOGGER.debug(
+                        "Skipping Hue apply: last apply %.1fs ago (debounce %.1fs)",
+                        elapsed,
+                        _HUE_DEBOUNCE_SECONDS,
+                    )
+                    return
 
             season = event.data.get("season", "normal")
 
@@ -151,6 +166,7 @@ class HueBridge:
                             entity_id,
                             err,
                         )
+                self._last_scene_time = dt_util.now()
                 return
 
             # Fall back to Hue effect on target lights.
@@ -173,3 +189,4 @@ class HueBridge:
                     )
                 except Exception as err:
                     _LOGGER.warning("Failed to apply Hue effect to %s: %s", entity_id, err)
+            self._last_scene_time = dt_util.now()

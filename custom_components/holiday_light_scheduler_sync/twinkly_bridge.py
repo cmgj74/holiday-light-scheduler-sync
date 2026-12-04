@@ -5,16 +5,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_TWINKLY_AUTO, CONF_TWINKLY_ENTITIES, DEFAULT_OPTIONS
 from .twinkly_effects import normalise_entities, effects_for_season
 
 _LOGGER = logging.getLogger(__name__)
+
+_TWINKLY_DEBOUNCE_SECONDS = 2.0
 
 
 def discover_twinkly_entities(hass: HomeAssistant) -> list[str]:
@@ -48,6 +52,7 @@ class TwinklyBridge:
         self.entry = entry
         self._pools: dict[str, list[str]] = {}
         self._apply_lock = asyncio.Lock()
+        self._last_effect_time: datetime | None = None
 
     def predict_effect(self, season: str, options: dict[str, Any]) -> str | None:
         """Return the effect that would be selected next, without consuming from the pool."""
@@ -62,6 +67,16 @@ class TwinklyBridge:
 
     async def async_handle_event(self, event: Event) -> None:
         async with self._apply_lock:
+            if self._last_effect_time is not None:
+                elapsed = (dt_util.now() - self._last_effect_time).total_seconds()
+                if elapsed < _TWINKLY_DEBOUNCE_SECONDS:
+                    _LOGGER.debug(
+                        "Skipping Twinkly apply: last apply %.1fs ago (debounce %.1fs)",
+                        elapsed,
+                        _TWINKLY_DEBOUNCE_SECONDS,
+                    )
+                    return
+
             options: dict[str, Any] = {**DEFAULT_OPTIONS, **self.entry.options}
             entities = target_entities(self.hass, options)
             if not entities:
@@ -98,3 +113,4 @@ class TwinklyBridge:
 
             if applied:
                 _LOGGER.info("Twinkly effect %s (%s) applied to: %s", effect, season, ", ".join(applied))
+                self._last_effect_time = dt_util.now()

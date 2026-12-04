@@ -31,8 +31,14 @@ from .library import (
 _LOGGER = logging.getLogger(__name__)
 
 
-async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
-    async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
+async def _get_json(
+    session: aiohttp.ClientSession,
+    url: str,
+    timeout: aiohttp.ClientTimeout | None = None,
+) -> dict[str, Any]:
+    async with session.get(
+        url, timeout=timeout or aiohttp.ClientTimeout(total=10)
+    ) as response:
         response.raise_for_status()
         return await response.json(content_type=None)
 

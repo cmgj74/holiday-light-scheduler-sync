@@ -50,6 +50,7 @@ from .mirror import choose_palette_id, mirror_payload, normalise_hosts
 _LOGGER = logging.getLogger(__name__)
 
 _APPLY_DEBOUNCE_SECONDS = 2.0
+_APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
 
 
 class HolidayLightScheduler:
@@ -63,6 +64,9 @@ class HolidayLightScheduler:
         self._unsub: CALLBACK_TYPE | None = None
         self._apply_lock = asyncio.Lock()
         self._last_apply_time: datetime | None = None
+        self._last_palette_sync: datetime | None = None
+        self._palette_hash: str | None = None
+        self._palette_consecutive_failures: dict[str, int] = {}
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -157,16 +161,17 @@ class HolidayLightScheduler:
         if not force and self._past_cutoff():
             _LOGGER.info("Cutoff reached; skipping scheduled look so WLED can stay off")
             return self.last_result or {"skipped": "cutoff"}
-        if not force and self._last_apply_time is not None:
-            elapsed = (dt_util.now() - self._last_apply_time).total_seconds()
-            if elapsed < _APPLY_DEBOUNCE_SECONDS:
-                _LOGGER.debug(
-                    "Skipping apply: last apply %.1fs ago (debounce %.1fs)",
-                    elapsed,
-                    _APPLY_DEBOUNCE_SECONDS,
-                )
-                return self.last_result or {"skipped": "debounce"}
         async with self._apply_lock:
+            debounce_seconds = _APPLY_DEBOUNCE_FORCE_SECONDS if force else _APPLY_DEBOUNCE_SECONDS
+            if self._last_apply_time is not None:
+                elapsed = (dt_util.now() - self._last_apply_time).total_seconds()
+                if elapsed < debounce_seconds:
+                    _LOGGER.debug(
+                        "Skipping apply: last apply %.1fs ago (debounce %.1fs)",
+                        elapsed,
+                        debounce_seconds,
+                    )
+                    return self.last_result or {"skipped": "debounce"}
             await self.coordinator.async_request_refresh()
             data = self.coordinator.data or {}
             settings = data.get("settings", {}) or {}
@@ -241,7 +246,6 @@ class HolidayLightScheduler:
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as response:
                     response.raise_for_status()
-            await self._mirror(data)
             self.hass.bus.async_fire(
                 f"{DOMAIN}_look_applied",
                 {
@@ -253,6 +257,7 @@ class HolidayLightScheduler:
                     "colors": result.get("colors", []),
                 },
             )
+            await self._mirror(data)
             _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
             self._last_apply_time = dt_util.now()
             return result
@@ -273,8 +278,9 @@ class HolidayLightScheduler:
         sync_brightness = bool(options.get(CONF_MIRROR_BRIGHTNESS, True))
         session = async_get_clientsession(self.hass)
         main_base = f"http://{self.coordinator.host}"
-        if options.get(CONF_PALETTE_AUTO_SYNC, True):
-            await self._sync_palette_files(session, [h["host"] for h in hosts], main_base)
+        copy_hosts = [h for h in hosts if h.get("mode", "copy") != "per_led"]
+        if options.get(CONF_PALETTE_AUTO_SYNC, True) and copy_hosts:
+            await self._sync_palette_files(session, [h["host"] for h in copy_hosts], main_base)
         try:
             main_state = await _get_json(session, f"{main_base}/json/state")
         except Exception as err:
@@ -385,11 +391,27 @@ class HolidayLightScheduler:
     async def _sync_palette_files(
         self, session: aiohttp.ClientSession, hosts: list[str], main_base: str
     ) -> None:
-        """Copy changed custom palette files from main to secondary controllers."""
+        """Copy changed custom palette files from secondary controllers.
+
+        Throttled: skips entirely if less than 5 minutes since the last sync,
+        or if the main palette content hash is unchanged. Uses short (3s)
+        timeouts and gives up on a host after two consecutive failures.
+        Per-LED hosts are excluded by the caller.
+        """
+        now = dt_util.now()
+        if (
+            self._last_palette_sync is not None
+            and (now - self._last_palette_sync).total_seconds() < 300
+        ):
+            return
+
+        short = aiohttp.ClientTimeout(total=3)
         main_files: dict[int, bytes] = {}
         for slot in range(24):
             try:
-                preset = await _get_json(session, f"{main_base}/palette{slot}.json")
+                preset = await _get_json(
+                    session, f"{main_base}/palette{slot}.json", timeout=short
+                )
             except Exception:
                 continue
             if preset.get("n") and preset.get("palette"):
@@ -399,12 +421,30 @@ class HolidayLightScheduler:
         if not main_files:
             return
 
+        import hashlib
+
+        new_hash = hashlib.sha256(
+            b"".join(main_files[slot] for slot in sorted(main_files))
+        ).hexdigest()
+        if self._palette_hash == new_hash:
+            self._last_palette_sync = now
+            return
+
         for host in hosts:
+            failures = self._palette_consecutive_failures.get(host, 0)
+            if failures >= 2:
+                continue
             copied = 0
+            host_failed = False
             for slot, content in main_files.items():
                 try:
-                    current = await _get_json(session, f"http://{host}/palette{slot}.json")
-                    if json.dumps(current, sort_keys=True, separators=(",", ":")).encode() == content:
+                    current = await _get_json(
+                        session, f"http://{host}/palette{slot}.json", timeout=short
+                    )
+                    if (
+                        json.dumps(current, sort_keys=True, separators=(",", ":")).encode()
+                        == content
+                    ):
                         continue
                     form = aiohttp.FormData()
                     form.add_field(
@@ -416,11 +456,22 @@ class HolidayLightScheduler:
                     async with session.post(
                         f"http://{host}/upload",
                         data=form,
-                        timeout=aiohttp.ClientTimeout(total=10),
+                        timeout=short,
                     ) as response:
                         response.raise_for_status()
                     copied += 1
                 except Exception as err:
-                    _LOGGER.warning("Palette sync slot %s failed for %s: %s", slot, host, err)
+                    _LOGGER.warning(
+                        "Palette sync slot %s failed for %s: %s", slot, host, err
+                    )
+                    host_failed = True
+            if host_failed:
+                self._palette_consecutive_failures[host] = failures + 1
+            else:
+                self._palette_consecutive_failures[host] = 0
             if copied:
-                _LOGGER.info("Auto-synced %s palette file(s) to %s", copied, host)
+                _LOGGER.info(
+                    "Auto-synced %s palette file(s) to %s", copied, host
+                )
+        self._palette_hash = new_hash
+        self._last_palette_sync = now
