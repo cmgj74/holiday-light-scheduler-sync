@@ -16,10 +16,12 @@ def normalise_hosts(value: Any) -> list[dict[str, Any]]:
 
     Each host can be a plain string (backward compatible, mode "copy") or a
     dict with keys ``host`` and optional ``mode`` ("copy" or "per_led").
-    Returns a list of {"host": str, "mode": str} dicts.
+    Returns a list of {"host": str, "mode": str} dicts. Duplicate hosts are
+    collapsed: per_led wins over copy; exact host+mode duplicates are dropped.
     """
     raw = value if isinstance(value, (list, tuple, set)) else str(value or "").replace(",", " ").split()
     result: list[dict[str, Any]] = []
+    host_index: dict[str, int] = {}
     for host in raw:
         mode = "copy"
         if isinstance(host, dict):
@@ -40,7 +42,14 @@ def normalise_hosts(value: Any) -> list[dict[str, Any]]:
         if mode not in ("copy", "per_led"):
             mode = "copy"
         entry = {"host": h, "mode": mode}
-        if entry not in result:
+        if h in host_index:
+            idx = host_index[h]
+            existing = result[idx]
+            if mode == "per_led" and existing["mode"] == "copy":
+                result[idx] = entry
+            # per_led already present: skip duplicate copy entry
+        else:
+            host_index[h] = len(result)
             result.append(entry)
     return result
 

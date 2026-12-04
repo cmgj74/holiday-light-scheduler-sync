@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import random
@@ -58,6 +59,7 @@ class HolidayLightScheduler:
         self.coordinator = coordinator
         self.last_result: dict[str, Any] | None = None
         self._unsub: CALLBACK_TYPE | None = None
+        self._apply_lock = asyncio.Lock()
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -152,27 +154,59 @@ class HolidayLightScheduler:
         if not force and self._past_cutoff():
             _LOGGER.info("Cutoff reached; skipping scheduled look so WLED can stay off")
             return self.last_result or {"skipped": "cutoff"}
-        await self.coordinator.async_request_refresh()
-        data = self.coordinator.data or {}
-        settings = data.get("settings", {}) or {}
-        holidays = holidays_from_library(data.get("library"), settings)
-        active = active_holiday(dt_util.now().date(), holidays, settings)
-        season = active["id"] if active else "normal"
-        data["season"] = season
-        options = self._options()
-        look_mode = options.get(CONF_LOOK_MODE, DEFAULT_OPTIONS[CONF_LOOK_MODE])
-        rng = random.Random()
+        async with self._apply_lock:
+            await self.coordinator.async_request_refresh()
+            data = self.coordinator.data or {}
+            settings = data.get("settings", {}) or {}
+            holidays = holidays_from_library(data.get("library"), settings)
+            active = active_holiday(dt_util.now().date(), holidays, settings)
+            season = active["id"] if active else "normal"
+            data["season"] = season
+            options = self._options()
+            look_mode = options.get(CONF_LOOK_MODE, DEFAULT_OPTIONS[CONF_LOOK_MODE])
+            rng = random.Random()
 
-        if look_mode == "static":
-            result = plan_static_colors(
-                data.get("snapshot", {}),
-                season,
-                options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
-                options=options,
-            )
-        elif look_mode == "mix":
-            result = rng.choice([
-                plan_look(
+            if look_mode == "static":
+                result = plan_static_colors(
+                    data.get("snapshot", {}),
+                    season,
+                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                    options=options,
+                )
+            elif look_mode == "mix":
+                result = rng.choice([
+                    plan_look(
+                        data.get("settings", {}),
+                        data.get("library", {}),
+                        data.get("snapshot", {}),
+                        data.get("effects", []),
+                        data.get("palettes", []),
+                        data.get("fxdata", []),
+                        options=options,
+                        custom_palette_ids=data.get("custom_palette_ids", {}),
+                    ),
+                    plan_static_colors(
+                        data.get("snapshot", {}),
+                        season,
+                        options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                        options=options,
+                    ),
+                    plan_variegated_colors(
+                        data.get("snapshot", {}),
+                        season,
+                        options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                        options=options,
+                    ),
+                ])
+            elif look_mode == "variegated":
+                result = plan_variegated_colors(
+                    data.get("snapshot", {}),
+                    season,
+                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                    options=options,
+                )
+            else:
+                result = plan_look(
                     data.get("settings", {}),
                     data.get("library", {}),
                     data.get("snapshot", {}),
@@ -181,65 +215,34 @@ class HolidayLightScheduler:
                     data.get("fxdata", []),
                     options=options,
                     custom_palette_ids=data.get("custom_palette_ids", {}),
-                ),
-                plan_static_colors(
-                    data.get("snapshot", {}),
-                    season,
-                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
-                    options=options,
-                ),
-                plan_variegated_colors(
-                    data.get("snapshot", {}),
-                    season,
-                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
-                    options=options,
-                ),
-            ])
-        elif look_mode == "variegated":
-            result = plan_variegated_colors(
-                data.get("snapshot", {}),
-                season,
-                options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
-                options=options,
+                )
+            self.last_result = result
+            session = async_get_clientsession(self.hass)
+            # Variegated builds one payload per chunk so each POST body stays
+            # under WLED's request limit; every other mode yields a single chunk.
+            chunks = result.get("payloads") or [result["payload"]]
+            for chunk in chunks:
+                url = f"http://{self.coordinator.host}/json/state"
+                async with session.post(
+                    url,
+                    json=chunk,
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as response:
+                    response.raise_for_status()
+            await self._mirror(data)
+            self.hass.bus.async_fire(
+                f"{DOMAIN}_look_applied",
+                {
+                    "summary": result["summary"],
+                    "mode": result["mode"],
+                    "season": result["season"],
+                    "host": self.coordinator.host,
+                    "static_colors": result.get("mode") in ("static_colors", "variegated_colors"),
+                    "colors": result.get("colors", []),
+                },
             )
-        else:
-            result = plan_look(
-                data.get("settings", {}),
-                data.get("library", {}),
-                data.get("snapshot", {}),
-                data.get("effects", []),
-                data.get("palettes", []),
-                data.get("fxdata", []),
-                options=options,
-                custom_palette_ids=data.get("custom_palette_ids", {}),
-            )
-        self.last_result = result
-        session = async_get_clientsession(self.hass)
-        # Variegated builds one payload per chunk so each POST body stays
-        # under WLED's request limit; every other mode yields a single chunk.
-        chunks = result.get("payloads") or [result["payload"]]
-        for chunk in chunks:
-            url = f"http://{self.coordinator.host}/json/state"
-            async with session.post(
-                url,
-                json=chunk,
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as response:
-                response.raise_for_status()
-        await self._mirror(data)
-        self.hass.bus.async_fire(
-            f"{DOMAIN}_look_applied",
-            {
-                "summary": result["summary"],
-                "mode": result["mode"],
-                "season": result["season"],
-                "host": self.coordinator.host,
-                "static_colors": result.get("mode") in ("static_colors", "variegated_colors"),
-                "colors": result.get("colors", []),
-            },
-        )
-        _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
-        return result
+            _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
+            return result
 
     async def _mirror(self, data: dict[str, Any]) -> None:
         load_palette_stops(data.get("library", {}))

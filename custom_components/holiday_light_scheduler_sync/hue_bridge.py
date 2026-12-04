@@ -17,7 +17,13 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
-from .hue_effects import ENTITIES_KEY, EFFECT_PREFIX, SEASONS, effect_for_season
+from .hue_effects import (
+    ENTITIES_KEY,
+    EFFECT_PREFIX,
+    SEASONS,
+    effect_for_season,
+    normalise_entities,
+)
 from .hue_scenes import HUE_SCENE_PREFIX, scene_for_season
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,10 +116,6 @@ class HueBridge:
             return
 
         season = event.data.get("season", "normal")
-
-        # Static colors mode is WLED-only; skip bridge effects.
-        if event.data.get("static_colors"):
-            return
 
         # Try Hue scene first — takes priority over effects for this season.
         scene = scene_for_season(options, season)

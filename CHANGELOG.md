@@ -1,5 +1,10 @@
 # Changelog
 ||
+## 0.3.40||
+- Fix Hue bridge crash on every apply: `normalise_entities` was used but never imported (NameError at hue_bridge.py line 38). Hue now changes again.
+- Govee, Hue, and Twinkly no longer return early on `static_colors` (WLED-only). All three now pick a seasonal scene in static and variegated modes instead of silently skipping — Govee was changed on only 3 of 14 applies before this.
+- Serialize concurrent look applies with an `asyncio.Lock` so two applies firing close together (e.g. 0.1s apart) don't drop Govee scenes.
+- `normalise_hosts` dedupes by host: when the same host appears as both a copy host and a per-LED host, `per_led` wins instead of mirroring twice.
 ## 0.3.39||
 - Static colors and variegated colors modes now respect the Festive colors only toggle: Christmas palettes filter to red/green/white when festive_only is on (default on), and honor it when turned off. Applies to random/static/variegated/mix look application modes.
 ## 0.3.38||
