@@ -74,6 +74,10 @@ class HolidayLightScheduler:
         # isn't left dark until the next scheduled apply.
         self._last_per_led_payload: dict[str, dict] = {}
         self._unreachable_per_led_hosts: set[str] = set()
+        # Per-LED reachability poll: catches power cycles that happen between
+        # applies (smart plug off at night, back on in the morning).
+        self._per_led_poll_unsub: CALLBACK_TYPE | None = None
+        self._per_led_host_uptime: dict[str, float | None] = {}
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -81,12 +85,16 @@ class HolidayLightScheduler:
     def async_start(self) -> None:
         self._enabled = True
         self._schedule_sunset()
+        self._schedule_per_led_reachability_poll()
 
     def async_stop(self) -> None:
         self._enabled = False
         if self._unsub:
             self._unsub()
             self._unsub = None
+        if self._per_led_poll_unsub:
+            self._per_led_poll_unsub()
+            self._per_led_poll_unsub = None
 
     def async_restart(self) -> None:
         self.async_stop()
@@ -344,8 +352,11 @@ class HolidayLightScheduler:
                 if was_unreachable:
                     self._unreachable_per_led_hosts.discard(host)
                     if mode == "per_led" and host in self._last_per_led_payload:
-                        await self._repost_per_led(session, base, host, self._last_per_led_payload[host])
-                        continue
+                        await self._repost_per_led(
+                            session, base, host, self._last_per_led_payload[host]
+                        )
+                        # Fall through to the normal mirror so this apply
+                        # writes fresh colors, not just the stale recovery repost.
 
                 if mode == "per_led":
                     await self._mirror_per_led(session, base, target_info, options, data, main_state, sync_brightness)
@@ -508,10 +519,11 @@ class HolidayLightScheduler:
         base: str,
         host: str,
         payload: dict,
-    ) -> None:
+    ) -> bool:
         """Re-send the last per-LED payload to a host that just recovered
         from a power loss (smart plug cycled off/on), so the secondary
-        isn't left dark until the next scheduled apply."""
+        isn't left dark until the next scheduled apply.
+        Returns True if the repost succeeded, False otherwise."""
         await asyncio.sleep(0.2)
         try:
             await session.post(
@@ -521,7 +533,63 @@ class HolidayLightScheduler:
             )
         except Exception as unfreeze_err:
             _LOGGER.debug("Per-LED recovery repost failed for %s: %s", host, unfreeze_err)
+            return False
         _LOGGER.info("Recovered per-LED colors to %s after power loss", host)
+        return True
+
+    def _schedule_per_led_reachability_poll(self) -> None:
+        """Poll each per-LED host's /json/info every 60s to catch power
+        cycles that happen between applies (smart plug off at night)."""
+        self._per_led_poll_unsub = async_call_later(
+            self.hass,
+            60,
+            self._poll_per_led_reachability,
+        )
+
+    async def _poll_per_led_reachability(self, _now) -> None:
+        """Reachability poll callback. Detects per-LED hosts that came back
+        after a power loss (uptime dropped or previously unreachable) and
+        re-sends the last stored per-LED payload. Reschedules itself."""
+        if not self._enabled:
+            return
+        options = self._options()
+        per_led_hosts = [
+            {"host": h["host"], "mode": "per_led"}
+            for h in options.get(CONF_PER_LED_HOSTS, [])
+        ]
+        session = async_get_clientsession(self.hass)
+        for host_entry in per_led_hosts:
+            host = host_entry["host"]
+            base = f"http://{host}"
+            try:
+                info = await _get_json(
+                    session, f"{base}/json/info", timeout=aiohttp.ClientTimeout(total=5)
+                )
+                uptime = info.get("uptime")
+                prev_uptime = self._per_led_host_uptime.get(host)
+                # Power cycle detected: uptime dropped since last poll.
+                if (
+                    prev_uptime is not None
+                    and uptime is not None
+                    and uptime < prev_uptime
+                ):
+                    if host in self._last_per_led_payload:
+                        await self._repost_per_led(
+                            session, base, host, self._last_per_led_payload[host]
+                        )
+                # Host was unreachable before and now answers: first contact
+                # after power restoration — re-send stored colors.
+                elif prev_uptime is None and host in self._unreachable_per_led_hosts:
+                    if host in self._last_per_led_payload:
+                        await self._repost_per_led(
+                            session, base, host, self._last_per_led_payload[host]
+                        )
+                self._per_led_host_uptime[host] = uptime
+                self._unreachable_per_led_hosts.discard(host)
+            except Exception:
+                self._unreachable_per_led_hosts.add(host)
+                self._per_led_host_uptime[host] = None
+        self._schedule_per_led_reachability_poll()
 
     async def _sync_palette_files(
         self, session: aiohttp.ClientSession, hosts: list[str], main_base: str

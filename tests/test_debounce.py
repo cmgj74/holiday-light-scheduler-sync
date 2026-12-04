@@ -482,5 +482,181 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         self.assertNotIn(self.host, self.sched._unreachable_per_led_hosts)
 
 
+class PerLedReachabilityPollTests(unittest.TestCase):
+    """Per-LED reachability poll timer: catches power cycles between applies."""
+
+    def setUp(self):
+        self.sched = scheduler.HolidayLightScheduler.__new__(
+            scheduler.HolidayLightScheduler
+        )
+        self.sched._last_per_led_payload = {}
+        self.sched._unreachable_per_led_hosts = set()
+        self.sched._per_led_host_uptime = {}
+        self.sched._per_led_poll_unsub = None
+        self.sched._enabled = True
+        self.sched.hass = object()
+        self.host = "192.168.1.217"
+        self.base = f"http://{self.host}"
+        self.sent_urls = []
+        self.sent_payloads = []
+        self._options = {
+            scheduler.CONF_PER_LED_HOSTS: [{"host": self.host, "mode": "per_led"}],
+        }
+
+    class _MockResponse:
+        def __init__(self, json_data=None, should_fail=False):
+            self._json = json_data or {}
+            self._fail = should_fail
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            if self._fail:
+                raise Exception("request failed")
+
+        async def json(self, content_type=None):
+            if self._fail:
+                raise Exception("request failed")
+            return self._json
+
+    class _MockSession:
+        def __init__(self, test_case):
+            self._tc = test_case
+            self.fail_get = False
+            self.info_response = None
+
+        async def get(self, url, **kw):
+            return PerLedReachabilityPollTests._MockResponse(
+                self._tc.info_response if not self._tc.fail_get else None,
+                should_fail=self._tc.fail_get,
+            )
+
+        async def post(self, url, **kw):
+            self._tc.sent_urls.append(url)
+            self._tc.sent_payloads.append(kw.get("json"))
+            return PerLedReachabilityPollTests._MockResponse()
+
+    def _mock_session(self):
+        return PerLedReachabilityPollTests._MockSession(self)
+
+    async def _run_poll(
+        self,
+        info_response=None,
+        fail_get=False,
+        uptime_drop=False,
+        unreachable=False,
+    ):
+        orig_options = self.sched._options
+        self.sched._options = lambda: self._options
+
+        if unreachable:
+            self.sched._unreachable_per_led_hosts.add(self.host)
+            self.sched._per_led_host_uptime[self.host] = None
+
+        if uptime_drop:
+            self.sched._per_led_host_uptime[self.host] = 10000.0
+
+        self.sched._last_per_led_payload[self.host] = {
+            "on": True,
+            "seg": [
+                {
+                    "id": 0,
+                    "fx": 0,
+                    "frz": False,
+                    "i": [0, "FF0000"],
+                    "on": True,
+                    "start": 0,
+                    "stop": 1,
+                }
+            ],
+        }
+
+        orig_get_json = scheduler._get_json
+        orig_async_get = scheduler.async_get_clientsession
+
+        session = self._mock_session()
+        session.info_response = info_response
+        session.fail_get = fail_get
+
+        async def mock_get_json(sess, url, timeout=None):
+            if fail_get:
+                raise Exception("host unreachable")
+            return info_response or {}
+
+        scheduler._get_json = mock_get_json
+        scheduler.async_get_clientsession = lambda hass: session
+
+        try:
+            await self.sched._poll_per_led_reachability(None)
+        finally:
+            self.sched._options = orig_options
+            scheduler._get_json = orig_get_json
+            scheduler.async_get_clientsession = orig_async_get
+
+    def test_poll_reposts_when_host_was_unreachable(self):
+        """Host was unreachable, now answers: re-send stored colors."""
+        info = {"uptime": 500.0, "leds": {"count": 5}}
+        asyncio.run(self._run_poll(info_response=info, unreachable=True))
+        self.assertTrue(
+            any(
+                p is not None
+                and "seg" in p
+                and p["seg"][0].get("i") == [0, "FF0000"]
+                for p in self.sent_payloads
+            )
+        )
+        self.assertNotIn(self.host, self.sched._unreachable_per_led_hosts)
+        self.assertEqual(self.sched._per_led_host_uptime.get(self.host), 500.0)
+
+    def test_poll_reposts_on_uptime_drop(self):
+        """Uptime dropped since last poll (power cycle): re-send stored colors."""
+        info = {"uptime": 100.0, "leds": {"count": 5}}
+        asyncio.run(self._run_poll(info_response=info, uptime_drop=True))
+        self.assertTrue(
+            any(p is not None and "seg" in p for p in self.sent_payloads)
+        )
+        self.assertEqual(self.sched._per_led_host_uptime.get(self.host), 100.0)
+
+    def test_poll_no_repost_when_host_stable(self):
+        """Host reachable with stable uptime: no repost."""
+        info = {"uptime": 5000.0, "leds": {"count": 5}}
+        asyncio.run(self._run_poll(info_response=info))
+        self.assertEqual(len(self.sent_payloads), 0)
+        self.assertEqual(self.sched._per_led_host_uptime.get(self.host), 5000.0)
+
+    def test_poll_marks_unreachable_when_get_json_fails(self):
+        """get_json failure: mark host unreachable, no repost."""
+        asyncio.run(self._run_poll(info_response=None, fail_get=True))
+        self.assertIn(self.host, self.sched._unreachable_per_led_hosts)
+        self.assertEqual(len(self.sent_payloads), 0)
+
+    def test_repost_failure_returns_false(self):
+        """_repost_per_led returns False when POST fails."""
+
+        class FailingSession:
+            async def post(self, url, **kw):
+                raise Exception("connection refused")
+
+        result = asyncio.run(
+            self.sched._repost_per_led(
+                FailingSession(), self.base, self.host, {"on": True, "seg": []}
+            )
+        )
+        self.assertFalse(result)
+
+    def test_repost_success_returns_true(self):
+        """_repost_per_led returns True when POST succeeds."""
+        result = asyncio.run(
+            self.sched._repost_per_led(
+                self._mock_session(), self.base, self.host, {"on": True, "seg": []}
+            )
+        )
+        self.assertTrue(result)
+
+
 if __name__ == "__main__":
     unittest.main()

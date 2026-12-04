@@ -1,5 +1,10 @@
 # Changelog
 ||
+## 0.3.62||
+- Reachability poll timer for per-LED secondaries: polls each per-LED host's `/json/info` every 60 seconds, tracking reachable → unreachable → reachable transitions and uptime drops. Catches overnight smart-plug power cycles that happen between applies (when the host was off for the entire apply window). Re-sends the last stored per-LED colors immediately when a host comes back, so the secondary isn't left dark until the next scheduled apply.
+- `_mirror` no longer skips the fresh per-LED mirror after a recovery repost: the host gets the new colors on the same apply instead of stale colors until the next apply.
+- "Recovered per-LED colors after power loss" debug log now only prints when the repost actually succeeds; failures are logged at DEBUG level.
+- Timer tests: unreachable→reachable, uptime drop (power cycle), repost failure returns False, stable host no repost.
 ## 0.3.61||
 - Restart recovery for per-LED secondaries: tracks each host's reachability; when a per-LED host regains power/connectivity after a smart-plug power cut (e.g. turned off at night), the last per-LED colors are re-sent immediately so the secondary isn't left dark until the next scheduled apply. Stores the last applied per-LED payload per host after every successful mirror POST.
 - Optional per-LED debug log: one line per per-LED apply listing the host, LED count, and hex colors (logged at DEBUG level). Enables easy future comparison with Peek output.
