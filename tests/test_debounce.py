@@ -10,6 +10,7 @@ import importlib.util
 import sys
 import types
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -280,6 +281,104 @@ class HueDebounceTests(unittest.TestCase):
         bridge = hue.HueBridge.__new__(hue.HueBridge)
         bridge._last_scene_time = None
         self.assertIsNone(bridge._last_scene_time)
+
+
+class PaletteSyncFailureTests(unittest.TestCase):
+    """Palette hash only advances when all hosts succeed; failures reset after cooldown.
+
+    A secondary that was offline during a sync must be retried on the next
+    cycle even if main's palettes have not changed.
+    """
+
+    def setUp(self):
+        self.sched = scheduler.HolidayLightScheduler.__new__(
+            scheduler.HolidayLightScheduler
+        )
+        self.sched._palette_consecutive_failures = {}
+        self.sched._palette_last_failure = {}
+        self.sched._palette_hash = "abc123"
+        self.sched._last_palette_sync = None
+        self.responses = {}
+
+    class _MockResponse:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+    class _MockSession:
+        def post(self, url, **kw):
+            return PaletteSyncFailureTests._MockResponse()
+
+    async def _run_sync(self, hosts):
+        self.sched._last_palette_sync = None  # bypass throttle for testing
+        main_data = {"n": 1, "palette": [[255, 0, 0]]}
+
+        async def fake_get_json(session, url, timeout=None):
+            if "/upload" in url:
+                return {}
+            if "main.local" in url:
+                return main_data
+            for host, preset in self.responses.items():
+                if f"http://{host}/" in url:
+                    if isinstance(preset, Exception):
+                        raise preset
+                    return preset
+            return main_data
+
+        with unittest.mock.patch.object(scheduler, "_get_json", fake_get_json):
+            await self.sched._sync_palette_files(
+                self._MockSession(), hosts, "http://main.local"
+            )
+
+    def test_hash_advances_when_all_hosts_succeed(self):
+        self.responses = {"192.168.1.10": {"n": 1, "palette": [[255, 0, 0]]}}
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        self.assertNotEqual(self.sched._palette_hash, "abc123")
+        self.assertEqual(
+            self.sched._palette_consecutive_failures.get("192.168.1.10"), 0
+        )
+
+    def test_hash_not_advanced_when_host_fails(self):
+        self.responses = {"192.168.1.10": Exception("down")}
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        self.assertEqual(self.sched._palette_hash, "abc123")
+        self.assertEqual(
+            self.sched._palette_consecutive_failures.get("192.168.1.10"), 1
+        )
+
+    def test_host_skipped_after_two_consecutive_failures(self):
+        self.responses = {"192.168.1.10": Exception("down")}
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        self.assertEqual(
+            self.sched._palette_consecutive_failures.get("192.168.1.10"), 2
+        )
+        # Hash must not advance while any host is failing/skipped.
+        self.assertEqual(self.sched._palette_hash, "abc123")
+
+    def test_cooldown_resets_failure_count_and_retries(self):
+        self.responses = {"192.168.1.10": Exception("down")}
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        self.assertEqual(
+            self.sched._palette_consecutive_failures.get("192.168.1.10"), 2
+        )
+        # Simulate cooldown elapsed: last failure 11 minutes ago.
+        self.sched._palette_last_failure[
+            "192.168.1.10"
+        ] = datetime.now() - timedelta(minutes=11)
+        # Host now succeeds → count resets, hash advances.
+        self.responses = {"192.168.1.10": {"n": 1, "palette": [[255, 0, 0]]}}
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        self.assertEqual(
+            self.sched._palette_consecutive_failures.get("192.168.1.10"), 0
+        )
+        self.assertNotEqual(self.sched._palette_hash, "abc123")
 
 
 if __name__ == "__main__":

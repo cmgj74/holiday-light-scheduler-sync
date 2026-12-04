@@ -67,6 +67,7 @@ class HolidayLightScheduler:
         self._last_palette_sync: datetime | None = None
         self._palette_hash: str | None = None
         self._palette_consecutive_failures: dict[str, int] = {}
+        self._palette_last_failure: dict[str, datetime] = {}
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -280,7 +281,9 @@ class HolidayLightScheduler:
         main_base = f"http://{self.coordinator.host}"
         copy_hosts = [h for h in hosts if h.get("mode", "copy") != "per_led"]
         if options.get(CONF_PALETTE_AUTO_SYNC, True) and copy_hosts:
-            await self._sync_palette_files(session, [h["host"] for h in copy_hosts], main_base)
+            asyncio.create_task(
+                self._sync_palette_files(session, [h["host"] for h in copy_hosts], main_base)
+            )
         try:
             main_state = await _get_json(session, f"{main_base}/json/state")
         except Exception as err:
@@ -391,12 +394,16 @@ class HolidayLightScheduler:
     async def _sync_palette_files(
         self, session: aiohttp.ClientSession, hosts: list[str], main_base: str
     ) -> None:
-        """Copy changed custom palette files from secondary controllers.
+        """Copy changed custom palette files to secondary controllers.
 
         Throttled: skips entirely if less than 5 minutes since the last sync,
         or if the main palette content hash is unchanged. Uses short (3s)
-        timeouts and gives up on a host after two consecutive failures.
-        Per-LED hosts are excluded by the caller.
+        timeouts and gives up on a host after two consecutive failures until a
+        10-minute cooldown elapses. Per-LED hosts are excluded by the caller.
+
+        The content hash is only advanced when every host succeeds, so a host
+        that was offline or skipped is retried on the next cycle even if the
+        main palettes have not changed.
         """
         now = dt_util.now()
         if (
@@ -406,6 +413,7 @@ class HolidayLightScheduler:
             return
 
         short = aiohttp.ClientTimeout(total=3)
+        cooldown = timedelta(minutes=10)
         main_files: dict[int, bytes] = {}
         for slot in range(24):
             try:
@@ -430,10 +438,18 @@ class HolidayLightScheduler:
             self._last_palette_sync = now
             return
 
+        all_succeeded = True
         for host in hosts:
             failures = self._palette_consecutive_failures.get(host, 0)
             if failures >= 2:
-                continue
+                last_fail = self._palette_last_failure.get(host)
+                if last_fail is not None and now - last_fail < cooldown:
+                    all_succeeded = False
+                    continue
+                # Cooldown elapsed: reset and retry
+                failures = 0
+                self._palette_consecutive_failures[host] = 0
+
             copied = 0
             host_failed = False
             for slot, content in main_files.items():
@@ -467,11 +483,18 @@ class HolidayLightScheduler:
                     host_failed = True
             if host_failed:
                 self._palette_consecutive_failures[host] = failures + 1
+                self._palette_last_failure[host] = now
+                all_succeeded = False
             else:
                 self._palette_consecutive_failures[host] = 0
             if copied:
                 _LOGGER.info(
                     "Auto-synced %s palette file(s) to %s", copied, host
                 )
-        self._palette_hash = new_hash
+
+        # Only advance the hash when every host succeeded, so an offline or
+        # skipped host is retried on the next cycle even if main's palettes
+        # have not changed.
+        if all_succeeded:
+            self._palette_hash = new_hash
         self._last_palette_sync = now
