@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.53||
+- Post-mirror unfreeze: after each mirror POST (copy and per-LED modes), send a follow-up `frz:false` so WLED's auto-freeze-on-fx-change doesn't leave the secondary stuck black despite `on:true`.
 ## 0.3.40||
 - Fix Hue bridge crash on every apply: `normalise_entities` was used but never imported (NameError at hue_bridge.py line 38). Hue now changes again.
 - Govee, Hue, and Twinkly no longer return early on `static_colors` (WLED-only). All three now pick a seasonal scene in static and variegated modes instead of silently skipping — Govee was changed on only 3 of 14 applies before this.

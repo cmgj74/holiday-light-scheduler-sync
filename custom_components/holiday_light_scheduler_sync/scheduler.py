@@ -356,6 +356,16 @@ class HolidayLightScheduler:
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as response:
                     response.raise_for_status()
+                # Post-mirror unfreeze: WLED auto-sets frz:true when fx changes,
+                # which can freeze the segment on a black frame. Refreeze-proof.
+                try:
+                    await session.post(
+                        f"{base}/json/state",
+                        json={"seg": [{"id": 0, "frz": False, "on": True}]},
+                        timeout=aiohttp.ClientTimeout(total=5),
+                    )
+                except Exception as post_unfreeze_err:
+                    _LOGGER.debug("Post-mirror unfreeze failed for %s: %s", host, post_unfreeze_err)
                 if sync_palettes:
                     _LOGGER.info("Mirrored look to %s (palette %s)", host, palette_id)
                 else:
@@ -416,6 +426,16 @@ class HolidayLightScheduler:
             timeout=aiohttp.ClientTimeout(total=10),
         ) as response:
             response.raise_for_status()
+        # Post-mirror unfreeze: WLED auto-sets frz:true when fx changes,
+        # which can freeze the segment on a black frame. Refreeze-proof.
+        try:
+            await session.post(
+                f"{base}/json/state",
+                json={"seg": [{"id": 0, "frz": False, "on": True}]},
+                timeout=aiohttp.ClientTimeout(total=5),
+            )
+        except Exception as post_unfreeze_err:
+            _LOGGER.debug("Post-mirror unfreeze failed for %s: %s", base.split("//")[-1], post_unfreeze_err)
         _LOGGER.info("Mirrored per-LED static colors to %s (%d LEDs)", base.split("//")[-1], led_count)
 
     async def _sync_palette_files(
