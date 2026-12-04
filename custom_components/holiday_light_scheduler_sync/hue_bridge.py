@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -104,6 +105,7 @@ class HueBridge:
     def __init__(self, hass: HomeAssistant, entry: Any) -> None:
         self.hass = hass
         self.entry = entry
+        self._apply_lock = asyncio.Lock()
 
     @property
     def _options(self) -> dict[str, Any]:
@@ -111,62 +113,63 @@ class HueBridge:
 
     async def async_handle_event(self, event: Event) -> None:
         """Apply the configured Hue scene (if any) or Hue effect to Hue entities."""
-        options = self._options
-        if not options.get(CONF_HUE_AUTO, True):
-            return
-
-        season = event.data.get("season", "normal")
-
-        # Try Hue scene first — takes priority over effects for this season.
-        scene = scene_for_season(options, season)
-        if scene:
-            scene_entities = discover_hue_scenes(self.hass)
-            matching = [
-                e
-                for e in scene_entities
-                if e == scene or e.split(".", 1)[-1] == scene
-            ]
-            if not matching:
-                _LOGGER.warning(
-                    "Hue scene %r configured for season %s not found among discovered Hue scenes",
-                    scene,
-                    season,
-                )
+        async with self._apply_lock:
+            options = self._options
+            if not options.get(CONF_HUE_AUTO, True):
                 return
-            for entity_id in matching:
+
+            season = event.data.get("season", "normal")
+
+            # Try Hue scene first — takes priority over effects for this season.
+            scene = scene_for_season(options, season)
+            if scene:
+                scene_entities = discover_hue_scenes(self.hass)
+                matching = [
+                    e
+                    for e in scene_entities
+                    if e == scene or e.split(".", 1)[-1] == scene
+                ]
+                if not matching:
+                    _LOGGER.warning(
+                        "Hue scene %r configured for season %s not found among discovered Hue scenes",
+                        scene,
+                        season,
+                    )
+                    return
+                for entity_id in matching:
+                    try:
+                        await self.hass.services.async_call(
+                            SCENE_DOMAIN,
+                            "turn_on",
+                            {"entity_id": entity_id},
+                            blocking=True,
+                        )
+                    except Exception as err:
+                        _LOGGER.warning(
+                            "Failed to apply Hue scene %s to %s: %s",
+                            scene,
+                            entity_id,
+                            err,
+                        )
+                return
+
+            # Fall back to Hue effect on target lights.
+            entity_ids = target_entities(self.hass, options)
+            if not entity_ids:
+                return
+
+            effect = effect_for_season(options, season)
+            if not effect:
+                return
+
+            _LOGGER.debug("Applying Hue effect %s to %d entity(ies)", effect, len(entity_ids))
+            for entity_id in entity_ids:
                 try:
                     await self.hass.services.async_call(
-                        SCENE_DOMAIN,
+                        LIGHT_DOMAIN,
                         "turn_on",
-                        {"entity_id": entity_id},
+                        {"entity_id": entity_id, "effect": effect},
                         blocking=True,
                     )
                 except Exception as err:
-                    _LOGGER.warning(
-                        "Failed to apply Hue scene %s to %s: %s",
-                        scene,
-                        entity_id,
-                        err,
-                    )
-            return
-
-        # Fall back to Hue effect on target lights.
-        entity_ids = target_entities(self.hass, options)
-        if not entity_ids:
-            return
-
-        effect = effect_for_season(options, season)
-        if not effect:
-            return
-
-        _LOGGER.debug("Applying Hue effect %s to %d entity(ies)", effect, len(entity_ids))
-        for entity_id in entity_ids:
-            try:
-                await self.hass.services.async_call(
-                    LIGHT_DOMAIN,
-                    "turn_on",
-                    {"entity_id": entity_id, "effect": effect},
-                    blocking=True,
-                )
-            except Exception as err:
-                _LOGGER.warning("Failed to apply Hue effect to %s: %s", entity_id, err)
+                    _LOGGER.warning("Failed to apply Hue effect to %s: %s", entity_id, err)

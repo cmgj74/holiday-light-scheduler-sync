@@ -49,6 +49,8 @@ from .mirror import choose_palette_id, mirror_payload, normalise_hosts
 
 _LOGGER = logging.getLogger(__name__)
 
+_APPLY_DEBOUNCE_SECONDS = 2.0
+
 
 class HolidayLightScheduler:
     """Apply looks at sunset and on a random interval until cutoff."""
@@ -60,6 +62,7 @@ class HolidayLightScheduler:
         self.last_result: dict[str, Any] | None = None
         self._unsub: CALLBACK_TYPE | None = None
         self._apply_lock = asyncio.Lock()
+        self._last_apply_time: datetime | None = None
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -154,6 +157,15 @@ class HolidayLightScheduler:
         if not force and self._past_cutoff():
             _LOGGER.info("Cutoff reached; skipping scheduled look so WLED can stay off")
             return self.last_result or {"skipped": "cutoff"}
+        if not force and self._last_apply_time is not None:
+            elapsed = (dt_util.now() - self._last_apply_time).total_seconds()
+            if elapsed < _APPLY_DEBOUNCE_SECONDS:
+                _LOGGER.debug(
+                    "Skipping apply: last apply %.1fs ago (debounce %.1fs)",
+                    elapsed,
+                    _APPLY_DEBOUNCE_SECONDS,
+                )
+                return self.last_result or {"skipped": "debounce"}
         async with self._apply_lock:
             await self.coordinator.async_request_refresh()
             data = self.coordinator.data or {}
@@ -242,6 +254,7 @@ class HolidayLightScheduler:
                 },
             )
             _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
+            self._last_apply_time = dt_util.now()
             return result
 
     async def _mirror(self, data: dict[str, Any]) -> None:

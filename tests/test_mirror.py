@@ -77,6 +77,33 @@ class NormaliseHostsTests(unittest.TestCase):
             [{"host": "192.168.1.217", "mode": "per_led"}],
         )
 
+    def test_dedupes_by_host_per_led_wins(self):
+        self.assertEqual(
+            m.normalise_hosts([
+                {"host": "192.168.1.217", "mode": "copy"},
+                {"host": "192.168.1.217", "mode": "per_led"},
+            ]),
+            [{"host": "192.168.1.217", "mode": "per_led"}],
+        )
+
+    def test_dedupes_by_host_per_led_first(self):
+        self.assertEqual(
+            m.normalise_hosts([
+                {"host": "192.168.1.217", "mode": "per_led"},
+                {"host": "192.168.1.217", "mode": "copy"},
+            ]),
+            [{"host": "192.168.1.217", "mode": "per_led"}],
+        )
+
+    def test_dedupes_exact_duplicate_dropped(self):
+        self.assertEqual(
+            m.normalise_hosts([
+                {"host": "192.168.1.217", "mode": "copy"},
+                {"host": "192.168.1.217", "mode": "copy"},
+            ]),
+            [{"host": "192.168.1.217", "mode": "copy"}],
+        )
+
 
 class ChoosePaletteTests(unittest.TestCase):
     def test_builtin_id_kept(self):

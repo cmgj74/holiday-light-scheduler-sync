@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import glob
 import json
 import logging
 import random
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,11 +15,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_GOVEE_AUTO, CONF_GOVEE_ENTITIES, DEFAULT_OPTIONS
 from .govee_scenes import normalise_entities, scenes_for_season
 
 _LOGGER = logging.getLogger(__name__)
+
+_GOVEE_DEBOUNCE_SECONDS = 2.0
 
 
 def discover_govee_entities(hass: HomeAssistant) -> list[str]:
@@ -87,6 +92,8 @@ class GoveeBridge:
         self.hass = hass
         self.entry = entry
         self._pools: dict[str, list[str]] = {}
+        self._apply_lock = asyncio.Lock()
+        self._last_scene_time: datetime | None = None
 
     def predict_scene(self, season: str, options: dict[str, Any]) -> str | None:
         """Return the scene that would be selected next, without consuming from the pool."""
@@ -100,39 +107,59 @@ class GoveeBridge:
         return pool[-1]
 
     async def async_handle_event(self, event: Event) -> None:
-        options: dict[str, Any] = {**DEFAULT_OPTIONS, **self.entry.options}
-        entities = target_entities(self.hass, options)
-        if not entities:
-            return
+        if self._last_scene_time is not None:
+            elapsed = (dt_util.now() - self._last_scene_time).total_seconds()
+            if elapsed < _GOVEE_DEBOUNCE_SECONDS:
+                _LOGGER.debug(
+                    "Skipping Govee scene: last scene %.1fs ago (debounce %.1fs)",
+                    elapsed,
+                    _GOVEE_DEBOUNCE_SECONDS,
+                )
+                return
+        async with self._apply_lock:
+            if self._last_scene_time is not None:
+                elapsed = (dt_util.now() - self._last_scene_time).total_seconds()
+                if elapsed < _GOVEE_DEBOUNCE_SECONDS:
+                    _LOGGER.debug(
+                        "Skipping Govee scene: last scene %.1fs ago (debounce %.1fs)",
+                        elapsed,
+                        _GOVEE_DEBOUNCE_SECONDS,
+                    )
+                    return
+            options: dict[str, Any] = {**DEFAULT_OPTIONS, **self.entry.options}
+            entities = target_entities(self.hass, options)
+            if not entities:
+                return
 
-        season = str(event.data.get("season") or "normal")
-        scenes = scenes_for_season(options, season)
-        if not scenes:
-            _LOGGER.debug("No Govee scenes configured for season %s", season)
-            return
-        pool = self._pools.get(season)
-        if not pool:
-            pool = random.sample(scenes, len(scenes))
-            self._pools[season] = pool
-        scene = pool.pop()
+            season = str(event.data.get("season") or "normal")
+            scenes = scenes_for_season(options, season)
+            if not scenes:
+                _LOGGER.debug("No Govee scenes configured for season %s", season)
+                return
+            pool = self._pools.get(season)
+            if not pool:
+                pool = random.sample(scenes, len(scenes))
+                self._pools[season] = pool
+            scene = pool.pop()
 
-        applied: list[str] = []
-        for entity_id in entities:
-            state = self.hass.states.get(entity_id)
-            if state is None:
-                _LOGGER.warning("Govee entity %s not found", entity_id)
-                continue
-            effects = state.attributes.get("effect_list") or []
-            if effects and scene not in effects:
-                _LOGGER.warning("Govee scene %r not available on %s", scene, entity_id)
-                continue
-            await self.hass.services.async_call(
-                "light",
-                "turn_on",
-                {"entity_id": entity_id, "effect": scene},
-                blocking=True,
-            )
-            applied.append(entity_id)
+            applied: list[str] = []
+            for entity_id in entities:
+                state = self.hass.states.get(entity_id)
+                if state is None:
+                    _LOGGER.warning("Govee entity %s not found", entity_id)
+                    continue
+                effects = state.attributes.get("effect_list") or []
+                if effects and scene not in effects:
+                    _LOGGER.warning("Govee scene %r not available on %s", scene, entity_id)
+                    continue
+                await self.hass.services.async_call(
+                    "light",
+                    "turn_on",
+                    {"entity_id": entity_id, "effect": scene},
+                    blocking=True,
+                )
+                applied.append(entity_id)
 
-        if applied:
-            _LOGGER.info("Govee scene %s (%s) applied to: %s", scene, season, ", ".join(applied))
+            if applied:
+                _LOGGER.info("Govee scene %s (%s) applied to: %s", scene, season, ", ".join(applied))
+                self._last_scene_time = dt_util.now()
