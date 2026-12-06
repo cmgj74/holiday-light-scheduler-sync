@@ -1643,7 +1643,6 @@ def plan_variegated_colors(
     # own start offset.
     chunk_size = MAX_LEDS_PER_PAYLOAD
     payloads: list[dict] = []
-    geometry_sent: set = set()
     for i in range(0, len(led_entries), chunk_size):
         chunk = led_entries[i:i + chunk_size]
         by_seg: dict[int, list[tuple[int, str]]] = {}
@@ -1658,33 +1657,36 @@ def plan_variegated_colors(
             # subtract the segment's absolute start offset. A segment beginning
             # at LED 4 with LEDs 4..8 must send i=[0, c4..c8], not i=[4, c4..c8].
             relative_start = first_pos - seg_start
-            update: dict = {"id": seg_id}
-            if seg_id not in geometry_sent:
-                # Geometry only once: re-sending start/stop in a later chunk
-                # would reset the segment and wipe the earlier chunk's LEDs.
-                update.update(geometry_by_id.get(seg_id, {}))
-                geometry_sent.add(seg_id)
-            update.update(
+            # Colors only: no "fx", no geometry. Changing either in the same
+            # request as "i" makes WLED 16 reset the segment on its next
+            # frame, which blanks the colors just painted; the segment is
+            # frozen by "i", so it stays black (reproduced live on the main
+            # after any animated look). Those changes go in "prepare".
+            # No "frz": False either: WLED freezes the segment on "i", which
+            # is what holds these colors.
+            seg_updates.append(
                 {
-                    # Solid effect (fx 0) holds the per-LED colors instead of an
-                    # animated effect overwriting them. No "frz": False: WLED
-                    # freezes the segment on "i", which keeps these colors, and
-                    # unfreezing first would repaint or blank the strip.
-                    "fx": 0,
+                    "id": seg_id,
                     "i": [relative_start] + [c for _, c in entries],
                     "on": True,
                 }
             )
-            seg_updates.append(update)
         payloads.append(_payload_from_updates(state, seg_updates))
 
-    # Remove live segments the saved layout doesn't have (e.g. extra overlay
-    # segments from an exact look), so they don't keep animating on top.
+    # Prepare request, sent before the color payloads with a short pause
+    # (PREPARE_SETTLE_SECONDS) so WLED finishes any segment reset first:
+    # switch each segment to Solid (fx 0), restore the saved layout's
+    # geometry, and remove live segments the saved layout doesn't have (e.g.
+    # extra overlay segments from an exact look). When nothing changes
+    # (already Solid, same layout) WLED doesn't reset and nothing is visible.
     keep_ids = set(geometry_by_id)
     leftovers = [{"id": sid, "stop": 0} for sid in live_ids
                  if sid is not None and sid not in keep_ids]
-    if payloads and leftovers:
-        payloads[-1]["seg"].extend(leftovers)
+    prepare = {
+        "tt": 0,
+        "seg": [{"id": sid, **geometry, "fx": 0} for sid, geometry in geometry_by_id.items()]
+        + leftovers,
+    }
 
     payload = payloads[0] if payloads else {
         "on": True,
@@ -1699,9 +1701,16 @@ def plan_variegated_colors(
         "summary": summary,
         "payload": payload,
         "payloads": payloads,
+        "prepare": prepare,
         "colors": colors,
         "snapshot": snapshot,
     }
+
+
+# Pause between the prepare request and the color payloads. WLED applies a
+# segment reset on its next frame (~25 ms at 40 fps); 80 ms and 150 ms both
+# landed every color in live tests on WLED 16.0.1, 100 ms leaves margin.
+PREPARE_SETTLE_SECONDS = 0.1
 
 
 def _payload_from_updates(state: dict, updates: list[dict]) -> dict:

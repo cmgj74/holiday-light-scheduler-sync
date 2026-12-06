@@ -47,9 +47,18 @@ class VariegatedAfterExactTests(unittest.TestCase):
         self.result = w.plan_variegated_colors(SAVED, COLLAPSED, "christmas", PALETTES)
         self.segs = self.result["payload"]["seg"]
 
-    def test_sends_saved_geometry_for_each_segment(self):
-        geometry = [(s["id"], s.get("start"), s.get("stop")) for s in self.segs if "i" in s]
-        self.assertEqual(geometry, [(0, 0, 6), (1, 6, 23), (2, 23, 35)])
+    def test_prepare_sets_saved_geometry_and_solid(self):
+        prep = self.result["prepare"]["seg"]
+        self.assertEqual([(s["id"], s["start"], s["stop"], s["fx"]) for s in prep],
+                         [(0, 0, 6, 0), (1, 6, 23, 0), (2, 23, 35, 0)])
+        self.assertEqual(self.result["prepare"]["tt"], 0)
+
+    def test_color_payload_has_no_fx_or_geometry(self):
+        # fx or geometry in the same request as "i" blanked the main
+        # (reproduced live on WLED 16.0.1 after an adapt look).
+        for s in self.segs:
+            for key in ("fx", "start", "stop", "grp", "spc", "frz"):
+                self.assertNotIn(key, s)
 
     def test_every_led_gets_a_color(self):
         painted = sum(len(s["i"]) - 1 for s in self.segs if "i" in s)
@@ -66,20 +75,20 @@ class VariegatedAfterExactTests(unittest.TestCase):
             {"id": 4, "start": 9, "stop": 10},
         ]}}
         result = w.plan_variegated_colors(SAVED, live, "christmas", PALETTES)
-        removed = [s["id"] for s in result["payloads"][-1]["seg"] if s.get("stop") == 0]
+        removed = [s["id"] for s in result["prepare"]["seg"] if s.get("stop") == 0]
         self.assertEqual(removed, [3, 4])
 
-    def test_geometry_only_on_first_chunk_of_a_split_segment(self):
+    def test_split_segment_chunks_carry_only_colors(self):
         big = {"layout": {"spacing": {"lit": 1, "skip": 0},
                           "zones": [{"name": "All", "start": 0, "length": 2500}]}}
         snap = {"state": {"bri": 100, "seg": [{"id": 0, "start": 0, "stop": 2500}]}}
         result = w.plan_variegated_colors(big, snap, "christmas", PALETTES)
         chunks = [p["seg"][0] for p in result["payloads"]]
         self.assertEqual(len(chunks), 3)
-        self.assertEqual((chunks[0]["start"], chunks[0]["stop"]), (0, 2500))
-        for later in chunks[1:]:
-            self.assertNotIn("start", later)
-            self.assertNotIn("stop", later)
+        self.assertEqual(result["prepare"]["seg"], [{"id": 0, "start": 0, "stop": 2500, "grp": 1, "spc": 0, "fx": 0}])
+        for chunk in chunks:
+            self.assertNotIn("start", chunk)
+            self.assertNotIn("stop", chunk)
         self.assertEqual([c["i"][0] for c in chunks], [0, 1000, 2000])
 
 

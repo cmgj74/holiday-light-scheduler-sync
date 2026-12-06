@@ -28,6 +28,7 @@ from .compiler import (
     resolve_color,
     rgb_to_hex,
     MAX_LEDS_PER_PAYLOAD,
+    PREPARE_SETTLE_SECONDS,
 )
 from .const import (
     CONF_CUTOFF_HOUR,
@@ -74,6 +75,7 @@ class HolidayLightScheduler:
         # off at night) and comes back, re-send the last applied colors so it
         # isn't left dark until the next scheduled apply.
         self._last_per_led_payload: dict[str, dict] = {}
+        self._last_per_led_prepare: dict[str, dict] = {}
         self._unreachable_per_led_hosts: set[str] = set()
         # Per-LED reachability poll: catches power cycles that happen between
         # applies (smart plug off at night, back on in the morning).
@@ -275,6 +277,18 @@ class HolidayLightScheduler:
             # Variegated builds one payload per chunk so each POST body stays
             # under WLED's request limit; every other mode yields a single chunk.
             chunks = result.get("payloads") or [result["payload"]]
+            prepare = result.get("prepare")
+            if prepare:
+                # Variegated: switch segments to Solid and restore the layout
+                # first, then paint colors once WLED has reset the segments.
+                # Doing both in one request left the main black.
+                async with session.post(
+                    f"http://{self.coordinator.host}/json/state",
+                    json=prepare,
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as response:
+                    response.raise_for_status()
+                await asyncio.sleep(PREPARE_SETTLE_SECONDS)
             for chunk in chunks:
                 url = f"http://{self.coordinator.host}/json/state"
                 async with session.post(
@@ -454,16 +468,18 @@ class HolidayLightScheduler:
         chunk_size = MAX_LEDS_PER_PAYLOAD
         for start in range(0, led_count, chunk_size):
             chunk_colors = hex_colors[start:start + chunk_size]
-            stop = min(start + len(chunk_colors), led_count)
-            # Define the segment range so WLED knows which LEDs the "i" array
-            # addresses, and index "i" relative to the segment start (0 = the
-            # segment's first LED). Without start/stop, WLED falls back to
-            # segment 0's existing range, which may not cover the whole strip.
-            # No "frz": False. WLED freezes a segment when it receives "i",
-            # which is what holds these colors. Unfreezing first makes WLED
-            # blank or repaint the strip before the new colors land.
-            updates.append({"id": 0, "fx": 0, "i": [0] + chunk_colors, "on": True,
-                            "start": start, "stop": stop})
+            # Colors only, indexed from the segment start (segment 0 spans the
+            # whole strip, set by the prepare request). No "fx", "start" or
+            # "stop" here: changing those in the same request as "i" makes
+            # WLED 16 reset the segment on its next frame and blank the colors.
+            # No "frz": False: WLED freezes the segment on "i", which holds
+            # these colors.
+            updates.append({"id": 0, "i": [start] + chunk_colors, "on": True})
+
+        # Prepare: whole-strip segment 0 on Solid. Needed because the main's
+        # UDP sync can set an animated effect on this host. When nothing
+        # changes, WLED doesn't reset and nothing is visible.
+        prepare = {"tt": 0, "seg": [{"id": 0, "start": 0, "stop": led_count, "fx": 0}]}
 
         main_bri = int((main_state or {}).get("bri") or 255)
         payload_bri = main_bri if sync_brightness else None
@@ -471,6 +487,13 @@ class HolidayLightScheduler:
         payload: dict = {"on": True, "tt": 0, "seg": updates}
         if payload_bri is not None:
             payload["bri"] = payload_bri
+        async with session.post(
+            f"{base}/json/state",
+            json=prepare,
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as response:
+            response.raise_for_status()
+        await asyncio.sleep(PREPARE_SETTLE_SECONDS)
         async with session.post(
             f"{base}/json/state",
             json=payload,
@@ -481,6 +504,7 @@ class HolidayLightScheduler:
         # If the secondary loses power and comes back, we re-send these exact
         # colors so it isn't left dark until the next scheduled apply.
         host = base.split("//")[-1]
+        self._last_per_led_prepare[host] = prepare
         self._last_per_led_payload[host] = {
             "on": True,
             "tt": 0,
@@ -506,7 +530,18 @@ class HolidayLightScheduler:
         from a power loss (smart plug cycled off/on), so the secondary
         isn't left dark until the next scheduled apply.
         Returns True only if WLED accepted the repost (HTTP 2xx)."""
+        prepare = getattr(self, "_last_per_led_prepare", {}).get(host)
         try:
+            if prepare:
+                # After a reboot the segment may have a different effect or
+                # range; set those first so the colors aren't blanked.
+                async with session.post(
+                    f"{base}/json/state",
+                    json=prepare,
+                    timeout=aiohttp.ClientTimeout(total=5),
+                ) as response:
+                    response.raise_for_status()
+                await asyncio.sleep(PREPARE_SETTLE_SECONDS)
             # Context manager closes the response; raise_for_status turns a
             # 4xx/5xx into a failure instead of logging it as recovered.
             async with session.post(

@@ -63,8 +63,9 @@ class PlanVariegatedColorsTests(unittest.TestCase):
     def test_each_segment_uses_i_array_fx0(self):
         palettes = {"christmas": [[255, 0, 0], [0, 255, 0]]}
         result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
+        self.assertEqual([s["fx"] for s in result["prepare"]["seg"]], [0, 0, 0])
         for seg in result["payload"]["seg"]:
-            self.assertEqual(seg["fx"], 0)
+            self.assertNotIn("fx", seg)
             self.assertTrue(seg["on"])
             self.assertIn("i", seg)
             self.assertEqual(len(seg["i"]), 11)  # start + 10 LED colors

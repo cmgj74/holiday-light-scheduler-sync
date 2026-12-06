@@ -384,7 +384,9 @@ class VariegatedColorsTests(unittest.TestCase):
         self.assertEqual(len(updates), 1)
         self.assertEqual(result["payload"]["bri"], 200)
         u = updates[0]
-        self.assertEqual(u["fx"], 0)
+        # Solid is set in the prepare request, not with the colors.
+        self.assertNotIn("fx", u)
+        self.assertEqual(result["prepare"]["seg"][0]["fx"], 0)
         self.assertTrue(u["on"])
         self.assertEqual(u["i"][0], 0)  # start index
         self.assertEqual(len(u["i"]) - 1, 3)  # 3 LED colors

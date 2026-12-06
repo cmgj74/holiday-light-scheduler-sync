@@ -402,6 +402,7 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
             scheduler.HolidayLightScheduler
         )
         self.sched._last_per_led_payload = {}
+        self.sched._last_per_led_prepare = {}
         self.sched._unreachable_per_led_hosts = set()
         self.sched._per_led_host_uptime = {}
         self.host = "192.168.1.217"
@@ -459,19 +460,28 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         self.assertEqual(len(stored["seg"]), 1)
         # i array: [index, hex, hex, ...] -> 5 LEDs + index = 6 entries
         self.assertEqual(len(stored["seg"][0]["i"]), 6)
-        self.assertEqual(stored["seg"][0]["start"], 0)
-        self.assertEqual(stored["seg"][0]["stop"], 5)
+        # Geometry and Solid live in the stored prepare request, not with "i".
+        self.assertNotIn("start", stored["seg"][0])
+        self.assertNotIn("fx", stored["seg"][0])
+        self.assertEqual(self.sched._last_per_led_prepare[self.host],
+                         {"tt": 0, "seg": [{"id": 0, "start": 0, "stop": 5, "fx": 0}]})
         # No frz:false (WLED's freeze on "i" holds the colors) and no transition.
         self.assertNotIn("frz", stored["seg"][0])
         self.assertEqual(stored["tt"], 0)
 
-    def test_mirror_per_led_sends_a_single_post(self):
-        # Extra unfreeze/repeat POSTs caused a visible solid-color flash.
+    def test_mirror_per_led_sends_prepare_then_colors(self):
+        # Prepare (Solid + range), then colors alone. Changing fx or range in
+        # the same request as "i" blanks the colors on WLED 16; extra
+        # unfreeze/repeat POSTs caused a visible solid-color flash.
         asyncio.run(self._run_mirror_per_led(5))
-        self.assertEqual(len(self.sent_payloads), 1)
-        self.assertEqual(self.sent_urls, [f"{self.base}/json/state"])
-        self.assertNotIn("frz", self.sent_payloads[0]["seg"][0])
-        self.assertEqual(self.sent_payloads[0]["tt"], 0)
+        self.assertEqual(len(self.sent_payloads), 2)
+        prepare, colors = self.sent_payloads
+        self.assertEqual(prepare["seg"], [{"id": 0, "start": 0, "stop": 5, "fx": 0}])
+        seg = colors["seg"][0]
+        for key in ("fx", "start", "stop", "frz"):
+            self.assertNotIn(key, seg)
+        self.assertEqual(seg["i"][0], 0)
+        self.assertEqual(colors["tt"], 0)
 
     def test_mirror_per_led_respects_festive_only_for_christmas(self):
         options = {
@@ -484,7 +494,7 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
             self._mirror_session(), self.base, {"leds": {"count": 20}},
             options, {"season": "christmas"}, {"bri": 200},
         ))
-        colors = set(self.sent_payloads[0]["seg"][0]["i"][1:])
+        colors = set(self.sent_payloads[-1]["seg"][0]["i"][1:])
         self.assertEqual(colors, {"FF0000", "00FF00"})
 
     def test_mirror_per_led_festive_off_keeps_all_colors(self):
@@ -498,7 +508,7 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
             self._mirror_session(), self.base, {"leds": {"count": 9}},
             options, {"season": "christmas"}, {"bri": 200},
         ))
-        colors = set(self.sent_payloads[0]["seg"][0]["i"][1:])
+        colors = set(self.sent_payloads[-1]["seg"][0]["i"][1:])
         self.assertEqual(colors, {"FF0000", "00FF00", "0000FF"})
 
     def test_repost_per_led_sends_stored_payload(self):
@@ -529,8 +539,10 @@ class PerLedReachabilityPollTests(unittest.TestCase):
             scheduler.HolidayLightScheduler
         )
         self.sched._last_per_led_payload = {}
+        self.sched._last_per_led_prepare = {}
         self.sched._unreachable_per_led_hosts = set()
         self.sched._per_led_host_uptime = {}
+        self.sched._last_per_led_prepare = {}
         self.sched._apply_lock = asyncio.Lock()
         self.sched._in_show_window = lambda: self.in_window
         self.in_window = True
@@ -777,10 +789,10 @@ class PerLedReachabilityPollTests(unittest.TestCase):
             {scheduler.CONF_STATIC_COLORS_PAL: {"normal": [[255, 0, 0], [0, 255, 0]]}},
             {"season": "normal"}, {"bri": 200},
         ))
-        self.assertEqual(len(self.sent_payloads), 1)
+        self.assertEqual(len(self.sent_payloads), 2)  # prepare + colors
         info = {"uptime": 160.0, "leds": {"count": 3}}
         asyncio.run(self._run_poll(info_response=info))
-        self.assertEqual(len(self.sent_payloads), 1)
+        self.assertEqual(len(self.sent_payloads), 2)
 
 
 
