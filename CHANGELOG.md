@@ -1,5 +1,16 @@
 # Changelog
 ||
+## 0.3.63||
+- Fix the main going black in mix mode, both paths reproduced on WLED 16.0.1:
+  - Exact looks now send `frz: false` on every segment. A previous static/variegated apply leaves segments frozen (WLED freezes on a per-LED `i` array), and the exact look's effects stayed frozen.
+  - Variegated now sends each saved segment's `start`/`stop` (plus `grp`/`spc`) with its first chunk and removes leftover live segments. After an exact look collapsed WLED to one segment, the `i` array painted 6 of 339 LEDs and WLED blanked the rest.
+- Fix the per-LED flash on secondaries (measured with WLED live view: ~300 ms solid-color frame between old and new colors). Removed the pre- and post-mirror unfreeze POSTs; per-LED and variegated payloads no longer send `frz: false` (WLED's freeze on `i` is what holds the colors) and send `tt: 0`. One POST per per-LED host per apply.
+- `_mirror` no longer re-sends stale stored colors to a host that was unreachable before writing fresh ones.
+- Per-LED mirror now applies the festive-only filter (red/green/white for Christmas), shared with static and variegated via `festive_palette()`.
+- Per-LED recovery repost now checks WLED's HTTP status and closes the response: a 4xx/5xx is logged as a warning and returns False instead of "Recovered per-LED colors". If a poll's repost fails, the host stays marked for recovery and the next poll retries it.
+- Options labels for the WLED host checkboxes no longer say "comma-separated".
+- Per-LED reachability poll only reposts between sunset and the cutoff, so a restart during the day or overnight no longer turns the secondary on. Restarts outside that window are recorded as handled; the sunset apply sends fresh colors.
+- The poll no longer races an apply: it skips its repost while an apply is running and holds the apply lock while reposting, so stale colors can't land after new ones. A per-LED apply also records the host as current, so the next poll doesn't repost.
 ## 0.3.62||
 - Reachability poll timer for per-LED secondaries: polls each per-LED host's `/json/info` every 60 seconds, tracking reachable → unreachable → reachable transitions and uptime drops. Catches overnight smart-plug power cycles that happen between applies (when the host was off for the entire apply window). Re-sends the last stored per-LED colors immediately when a host comes back, so the secondary isn't left dark until the next scheduled apply.
 - `_mirror` no longer skips the fresh per-LED mirror after a recovery repost: the host gets the new colors on the same apply instead of stale colors until the next apply.

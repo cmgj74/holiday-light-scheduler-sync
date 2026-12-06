@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .compiler import (
     active_holiday,
+    festive_palette,
     holidays_from_library,
     load_palette_stops,
     plan_look,
@@ -117,6 +118,23 @@ class HolidayLightScheduler:
         options = self._options()
         cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
         return dt_util.now().time() >= cutoff
+
+    def _in_show_window(self) -> bool:
+        """True between today's sunset and the cutoff, when looks are shown.
+
+        Handles a cutoff after midnight (e.g. 01:00): the window then runs
+        from sunset through midnight and on until the cutoff.
+        """
+        options = self._options()
+        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
+        now = dt_util.now()
+        sunset = get_astral_event_date(self.hass, "sunset", now.date())
+        if sunset is None:
+            return False
+        sunset_time = dt_util.as_local(sunset).time()
+        if cutoff > sunset_time:
+            return sunset_time <= now.time() < cutoff
+        return now.time() >= sunset_time or now.time() < cutoff
 
     def _schedule_sunset(self) -> None:
         now = dt_util.now()
@@ -325,38 +343,21 @@ class HolidayLightScheduler:
             mode = host_entry.get("mode", "copy")
             try:
                 base = f"http://{host}"
-                # Explicitly unfreeze first: WLED auto-freezes segments on
-                # preset/palette changes, leaving the secondary stuck on
-                # black even though the mirror payload sets frz:false.
-                # Unfreeze ahead of the mirror so it can actually light up.
-                try:
-                    await session.post(
-                        f"{base}/json/state",
-                        json={"seg": [{"id": 0, "frz": False, "on": True}]},
-                        timeout=aiohttp.ClientTimeout(total=5),
-                    )
-                    await asyncio.sleep(0.2)
-                except Exception as unfreeze_err:
-                    _LOGGER.debug("Pre-mirror unfreeze failed for %s: %s", host, unfreeze_err)
+                # No separate unfreeze POST: an unfreeze on a per-LED host lets
+                # the Solid effect paint col[0] over every LED until the next
+                # POST lands (measured: ~300 ms solid-color flash). The copy
+                # payload carries frz:false itself; per-LED relies on WLED
+                # freezing the segment when it receives an "i" array.
 
-                # Reachability tracking: if the host just came back after a
-                # power loss (smart plug off at night), re-send the last
-                # per-LED colors so the secondary isn't left dark until the
-                # next scheduled apply.
-                was_unreachable = host in self._unreachable_per_led_hosts
+                # Reachability tracking. A host that was unreachable gets fresh
+                # colors from this apply, so there's no stale recovery repost
+                # first (that was an extra visible change).
                 try:
                     target_info = await _get_json(session, f"{base}/json/info")
                 except Exception:
                     self._unreachable_per_led_hosts.add(host)
                     raise
-                if was_unreachable:
-                    self._unreachable_per_led_hosts.discard(host)
-                    if mode == "per_led" and host in self._last_per_led_payload:
-                        await self._repost_per_led(
-                            session, base, host, self._last_per_led_payload[host]
-                        )
-                        # Fall through to the normal mirror so this apply
-                        # writes fresh colors, not just the stale recovery repost.
+                self._unreachable_per_led_hosts.discard(host)
 
                 if mode == "per_led":
                     await self._mirror_per_led(session, base, target_info, options, data, main_state, sync_brightness)
@@ -386,22 +387,6 @@ class HolidayLightScheduler:
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as response:
                     response.raise_for_status()
-                # Post-mirror unfreeze: WLED auto-freezes segments on fx
-                # change, overriding frz:false sent in the same payload.
-                # Give WLED a moment to process the mirror POST and apply
-                # its auto-freeze, then resend the full segment config so
-                # frz:false is honored and segment settings (col, i, on,
-                # etc.) are preserved — a partial {"frz": False} would wipe
-                # those fields.
-                await asyncio.sleep(0.2)
-                try:
-                    await session.post(
-                        f"{base}/json/state",
-                        json=payload,
-                        timeout=aiohttp.ClientTimeout(total=5),
-                    )
-                except Exception as unfreeze_err:
-                    _LOGGER.debug("Post-mirror unfreeze failed for %s: %s", host, unfreeze_err)
                 if sync_palettes:
                     _LOGGER.info("Mirrored look to %s (palette %s)", host, palette_id)
                 else:
@@ -431,6 +416,8 @@ class HolidayLightScheduler:
         palette = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
         if not palette:
             palette = [[255, 255, 255]]
+        # Same festive-only filter as the main's static/variegated modes.
+        palette = festive_palette(palette, season, options)
         rng = random.Random()
 
         hex_colors: list[str] = []
@@ -472,12 +459,16 @@ class HolidayLightScheduler:
             # addresses, and index "i" relative to the segment start (0 = the
             # segment's first LED). Without start/stop, WLED falls back to
             # segment 0's existing range, which may not cover the whole strip.
-            updates.append({"id": 0, "fx": 0, "frz": False, "i": [0] + chunk_colors, "on": True,
+            # No "frz": False. WLED freezes a segment when it receives "i",
+            # which is what holds these colors. Unfreezing first makes WLED
+            # blank or repaint the strip before the new colors land.
+            updates.append({"id": 0, "fx": 0, "i": [0] + chunk_colors, "on": True,
                             "start": start, "stop": stop})
 
         main_bri = int((main_state or {}).get("bri") or 255)
         payload_bri = main_bri if sync_brightness else None
-        payload: dict = {"on": True, "seg": updates}
+        # tt:0 = no transition for this request, so colors switch in one step.
+        payload: dict = {"on": True, "tt": 0, "seg": updates}
         if payload_bri is not None:
             payload["bri"] = payload_bri
         async with session.post(
@@ -492,24 +483,15 @@ class HolidayLightScheduler:
         host = base.split("//")[-1]
         self._last_per_led_payload[host] = {
             "on": True,
+            "tt": 0,
             "seg": [dict(u) for u in updates],
         }
         if payload_bri is not None:
             self._last_per_led_payload[host]["bri"] = payload_bri
-        # Post-mirror unfreeze: WLED auto-freezes segments on fx change,
-        # overriding frz:false in the same payload. Give WLED a moment to
-        # process the mirror POST and apply its auto-freeze, then resend
-        # the same segment updates so frz:false is honored and per-LED "i"
-        # colors are preserved.
-        await asyncio.sleep(0.2)
-        try:
-            await session.post(
-                f"{base}/json/state",
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=5),
-            )
-        except Exception as unfreeze_err:
-            _LOGGER.debug("Post-mirror unfreeze failed for %s: %s", base.split("//")[-1], unfreeze_err)
+        # This host now has fresh colors: record its uptime so the next
+        # reachability poll doesn't treat an earlier restart as pending.
+        self._per_led_host_uptime[host] = (target_info or {}).get("uptime")
+        self._unreachable_per_led_hosts.discard(host)
         _LOGGER.info("Mirrored per-LED static colors to %s (%d LEDs)", base.split("//")[-1], led_count)
         _LOGGER.debug("Per-LED colors to %s: %d LEDs -> %s", base.split("//")[-1], led_count, ", ".join(hex_colors))
 
@@ -523,16 +505,18 @@ class HolidayLightScheduler:
         """Re-send the last per-LED payload to a host that just recovered
         from a power loss (smart plug cycled off/on), so the secondary
         isn't left dark until the next scheduled apply.
-        Returns True if the repost succeeded, False otherwise."""
-        await asyncio.sleep(0.2)
+        Returns True only if WLED accepted the repost (HTTP 2xx)."""
         try:
-            await session.post(
+            # Context manager closes the response; raise_for_status turns a
+            # 4xx/5xx into a failure instead of logging it as recovered.
+            async with session.post(
                 f"{base}/json/state",
                 json=payload,
                 timeout=aiohttp.ClientTimeout(total=5),
-            )
-        except Exception as unfreeze_err:
-            _LOGGER.debug("Per-LED recovery repost failed for %s: %s", host, unfreeze_err)
+            ) as response:
+                response.raise_for_status()
+        except Exception as err:
+            _LOGGER.warning("Per-LED recovery repost failed for %s: %s", host, err)
             return False
         _LOGGER.info("Recovered per-LED colors to %s after power loss", host)
         return True
@@ -567,23 +551,45 @@ class HolidayLightScheduler:
                 )
                 uptime = info.get("uptime")
                 prev_uptime = self._per_led_host_uptime.get(host)
-                # Power cycle detected: uptime dropped since last poll.
-                if (
+                # Power cycle detected: uptime dropped since last poll, or the
+                # host was unreachable before and now answers.
+                came_back = (
                     prev_uptime is not None
                     and uptime is not None
                     and uptime < prev_uptime
-                ):
-                    if host in self._last_per_led_payload:
-                        await self._repost_per_led(
+                ) or (prev_uptime is None and host in self._unreachable_per_led_hosts)
+                if came_back and host in self._last_per_led_payload:
+                    if not self._in_show_window():
+                        # Outside sunset-to-cutoff: don't turn the lights on.
+                        # Record the restart as handled; the sunset apply
+                        # sends fresh colors anyway.
+                        _LOGGER.debug(
+                            "Per-LED host %s restarted outside the show window; not reposting",
+                            host,
+                        )
+                        self._per_led_host_uptime[host] = uptime
+                        self._unreachable_per_led_hosts.discard(host)
+                        continue
+                    if self._apply_lock.locked():
+                        # An apply is running and is about to send this host
+                        # fresh colors. Leave the host's state unchanged and
+                        # check again on the next poll, so the old stored
+                        # colors can't land after the new ones.
+                        continue
+                    # Hold the apply lock during the repost so an apply that
+                    # starts now waits and its new colors land last. No await
+                    # between the locked() check and here, so nothing can
+                    # take the lock in between.
+                    async with self._apply_lock:
+                        ok = await self._repost_per_led(
                             session, base, host, self._last_per_led_payload[host]
                         )
-                # Host was unreachable before and now answers: first contact
-                # after power restoration — re-send stored colors.
-                elif prev_uptime is None and host in self._unreachable_per_led_hosts:
-                    if host in self._last_per_led_payload:
-                        await self._repost_per_led(
-                            session, base, host, self._last_per_led_payload[host]
-                        )
+                    if not ok:
+                        # Keep it marked as needing recovery so the next poll
+                        # retries, instead of recording it as healthy.
+                        self._unreachable_per_led_hosts.add(host)
+                        self._per_led_host_uptime[host] = None
+                        continue
                 self._per_led_host_uptime[host] = uptime
                 self._unreachable_per_led_hosts.discard(host)
             except Exception:

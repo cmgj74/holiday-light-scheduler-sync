@@ -663,17 +663,20 @@ def compile_look(
         c2 = colors[2] if len(colors) > 2 else (c1 if glitter else [0, 0, 0])
         return [c0, c1, c2]
 
+    # Every segment sends "frz": False. A previous static/variegated apply
+    # leaves segments frozen (WLED freezes on a per-LED "i" array); without
+    # this the exact look's effects stay frozen and the main can stay dark.
     out: list[dict] = []
     for run in runs:
         if run["layer"] is None:
             out.append({"id": len(out), "start": run["start"], "stop": run["stop"], "grp": 1,
-                        "spc": 0, "on": False, "bri": 255, "col": [], "fx": 0, "sx": 128,
-                        "ix": 128, "pal": 0, "rev": False})
+                        "spc": 0, "on": False, "frz": False, "bri": 255, "col": [], "fx": 0,
+                        "sx": 128, "ix": 128, "pal": 0, "rev": False})
             continue
         lyr = layers[run["layer"]]
         spacing = lyr.get("spacing") or {"lit": 1, "skip": 0}
         fx = resolve_fx(lyr)
-        out.append({"id": len(out), "start": run["start"], "stop": run["stop"],
+        out.append({"id": len(out), "start": run["start"], "stop": run["stop"], "frz": False,
                     "grp": spacing.get("lit", 1), "spc": spacing.get("skip", 0), "on": True,
                     "bri": 255, "col": resolve_colors(lyr), "fx": fx,
                     "sx": lyr.get("speed", 128), "ix": lyr.get("intensity", 128),
@@ -686,7 +689,7 @@ def compile_look(
             base = layers[run["layer"]].get("spacing") or {"lit": 1, "skip": 0}
             every = max(1, round(overlay.get("overlayEvery") or 1))
             fx = resolve_fx(overlay)
-            out.append({"id": len(out), "start": run["start"], "stop": run["stop"],
+            out.append({"id": len(out), "start": run["start"], "stop": run["stop"], "frz": False,
                         "grp": base.get("lit", 1),
                         "spc": every * (base.get("lit", 1) + base.get("skip", 0)) - base.get("lit", 1),
                         "on": True, "bri": 255, "col": resolve_colors(overlay), "fx": fx,
@@ -1461,6 +1464,21 @@ def _pick_adjacent_safe_color(
     return resolve_color(rng.choice(candidates))
 
 
+def festive_palette(
+    palette: list, holiday_id: str, options: dict | None = None
+) -> list:
+    """Apply festive_only: for Christmas, keep only red/green/white colors.
+
+    Returns the palette unchanged when festive_only is off, the season isn't
+    Christmas, or no colors would survive the filter.
+    """
+    if not bool((options or {}).get("festive_only", True)) or holiday_id != "christmas":
+        return palette
+    resolved = [resolve_color(c) for c in palette]
+    kept = [c for c in resolved if color_kind(c) in {"red", "green", "white"}]
+    return kept or palette
+
+
 def plan_static_colors(
     settings: dict | None,
     snapshot: dict,
@@ -1488,14 +1506,7 @@ def plan_static_colors(
         palette = [[255, 255, 255]]
 
     # Respect festive_only: for Christmas, limit to red/green/white colors.
-    festive = bool(options.get("festive_only", True))
-    if festive and holiday_id == "christmas":
-        resolved = [resolve_color(c) for c in palette]
-        festive_palette = [
-            c for c in resolved if color_kind(c) in {"red", "green", "white"}
-        ]
-        if festive_palette:
-            palette = festive_palette
+    palette = festive_palette(palette, holiday_id, options)
 
     colors: list[list[int]] = []
     updates: list[dict] = []
@@ -1559,6 +1570,9 @@ def plan_variegated_colors(
     options = options or {}
     rng = random.Random()
 
+    live_ids = [
+        s.get("id") for s in ((snapshot or {}).get("state") or {}).get("seg") or []
+    ]
     snapshot = ensure_saved_layout(settings, snapshot or {}, dry_run=True)
     state = snapshot.get("state", {})
     segments = state.get("seg", [])
@@ -1568,14 +1582,7 @@ def plan_variegated_colors(
         palette = [[255, 255, 255]]
 
     # Respect festive_only: for Christmas, limit to red/green/white colors.
-    festive = bool(options.get("festive_only", True))
-    if festive and holiday_id == "christmas":
-        resolved = [resolve_color(c) for c in palette]
-        festive_palette = [
-            c for c in resolved if color_kind(c) in {"red", "green", "white"}
-        ]
-        if festive_palette:
-            palette = festive_palette
+    palette = festive_palette(palette, holiday_id, options)
 
     colors: list[list[int]] = []
 
@@ -1601,6 +1608,11 @@ def plan_variegated_colors(
     # Collect one entry per LED: (seg_id, position, hex_color), ordered by
     # segment then position so each segment's LEDs stay contiguous.
     seg_start_by_id: dict[int, int] = {}
+    # Geometry sent with each segment's first chunk. The segments come from
+    # the saved layout, which may differ from WLED's live layout (e.g. an
+    # exact look collapsed it to one segment); without start/stop the "i"
+    # array lands on WLED's current segment and the rest is blanked.
+    geometry_by_id: dict[int, dict] = {}
     led_entries: list[tuple[int, int, str]] = []
     for seg in segments:
         start = int(seg.get("start", 0))
@@ -1609,6 +1621,10 @@ def plan_variegated_colors(
             continue
         seg_id = seg.get("id", 0)
         seg_start_by_id[seg_id] = start
+        geometry_by_id[seg_id] = {"start": start, "stop": stop}
+        for key in ("grp", "spc"):
+            if key in seg:
+                geometry_by_id[seg_id][key] = seg[key]
         pos = start
         while pos < stop:
             color = palette_colors[led_counter % n_colors]
@@ -1627,6 +1643,7 @@ def plan_variegated_colors(
     # own start offset.
     chunk_size = MAX_LEDS_PER_PAYLOAD
     payloads: list[dict] = []
+    geometry_sent: set = set()
     for i in range(0, len(led_entries), chunk_size):
         chunk = led_entries[i:i + chunk_size]
         by_seg: dict[int, list[tuple[int, str]]] = {}
@@ -1641,18 +1658,33 @@ def plan_variegated_colors(
             # subtract the segment's absolute start offset. A segment beginning
             # at LED 4 with LEDs 4..8 must send i=[0, c4..c8], not i=[4, c4..c8].
             relative_start = first_pos - seg_start
-            seg_updates.append(
+            update: dict = {"id": seg_id}
+            if seg_id not in geometry_sent:
+                # Geometry only once: re-sending start/stop in a later chunk
+                # would reset the segment and wipe the earlier chunk's LEDs.
+                update.update(geometry_by_id.get(seg_id, {}))
+                geometry_sent.add(seg_id)
+            update.update(
                 {
-                    "id": seg_id,
                     # Solid effect (fx 0) holds the per-LED colors instead of an
-                    # animated effect overwriting them.
+                    # animated effect overwriting them. No "frz": False: WLED
+                    # freezes the segment on "i", which keeps these colors, and
+                    # unfreezing first would repaint or blank the strip.
                     "fx": 0,
-                    "frz": False,
                     "i": [relative_start] + [c for _, c in entries],
                     "on": True,
                 }
             )
+            seg_updates.append(update)
         payloads.append(_payload_from_updates(state, seg_updates))
+
+    # Remove live segments the saved layout doesn't have (e.g. extra overlay
+    # segments from an exact look), so they don't keep animating on top.
+    keep_ids = set(geometry_by_id)
+    leftovers = [{"id": sid, "stop": 0} for sid in live_ids
+                 if sid is not None and sid not in keep_ids]
+    if payloads and leftovers:
+        payloads[-1]["seg"].extend(leftovers)
 
     payload = payloads[0] if payloads else {
         "on": True,
@@ -1677,6 +1709,8 @@ def _payload_from_updates(state: dict, updates: list[dict]) -> dict:
     return {
         "on": True,
         "bri": int(state.get("bri") or 255),
+        # No transition for this request, so colors switch in one step.
+        "tt": 0,
         "seg": updates,
     }
 

@@ -403,6 +403,7 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         )
         self.sched._last_per_led_payload = {}
         self.sched._unreachable_per_led_hosts = set()
+        self.sched._per_led_host_uptime = {}
         self.host = "192.168.1.217"
         self.base = f"http://{self.host}"
         self.sent_urls = []
@@ -460,7 +461,45 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         self.assertEqual(len(stored["seg"][0]["i"]), 6)
         self.assertEqual(stored["seg"][0]["start"], 0)
         self.assertEqual(stored["seg"][0]["stop"], 5)
-        self.assertFalse(stored["seg"][0]["frz"])
+        # No frz:false (WLED's freeze on "i" holds the colors) and no transition.
+        self.assertNotIn("frz", stored["seg"][0])
+        self.assertEqual(stored["tt"], 0)
+
+    def test_mirror_per_led_sends_a_single_post(self):
+        # Extra unfreeze/repeat POSTs caused a visible solid-color flash.
+        asyncio.run(self._run_mirror_per_led(5))
+        self.assertEqual(len(self.sent_payloads), 1)
+        self.assertEqual(self.sent_urls, [f"{self.base}/json/state"])
+        self.assertNotIn("frz", self.sent_payloads[0]["seg"][0])
+        self.assertEqual(self.sent_payloads[0]["tt"], 0)
+
+    def test_mirror_per_led_respects_festive_only_for_christmas(self):
+        options = {
+            scheduler.CONF_STATIC_COLORS_PAL: {
+                "christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255], [128, 0, 128]],
+            },
+            "festive_only": True,
+        }
+        asyncio.run(self.sched._mirror_per_led(
+            self._mirror_session(), self.base, {"leds": {"count": 20}},
+            options, {"season": "christmas"}, {"bri": 200},
+        ))
+        colors = set(self.sent_payloads[0]["seg"][0]["i"][1:])
+        self.assertEqual(colors, {"FF0000", "00FF00"})
+
+    def test_mirror_per_led_festive_off_keeps_all_colors(self):
+        options = {
+            scheduler.CONF_STATIC_COLORS_PAL: {
+                "christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255]],
+            },
+            "festive_only": False,
+        }
+        asyncio.run(self.sched._mirror_per_led(
+            self._mirror_session(), self.base, {"leds": {"count": 9}},
+            options, {"season": "christmas"}, {"bri": 200},
+        ))
+        colors = set(self.sent_payloads[0]["seg"][0]["i"][1:])
+        self.assertEqual(colors, {"FF0000", "00FF00", "0000FF"})
 
     def test_repost_per_led_sends_stored_payload(self):
         stored_payload = {
@@ -492,6 +531,9 @@ class PerLedReachabilityPollTests(unittest.TestCase):
         self.sched._last_per_led_payload = {}
         self.sched._unreachable_per_led_hosts = set()
         self.sched._per_led_host_uptime = {}
+        self.sched._apply_lock = asyncio.Lock()
+        self.sched._in_show_window = lambda: self.in_window
+        self.in_window = True
         self.sched._per_led_poll_unsub = None
         self.sched._enabled = True
         self.sched.hass = object()
@@ -535,10 +577,13 @@ class PerLedReachabilityPollTests(unittest.TestCase):
                 should_fail=self._tc.fail_get,
             )
 
-        async def post(self, url, **kw):
+        def post(self, url, **kw):
+            # Like aiohttp: post() returns an async context manager.
             self._tc.sent_urls.append(url)
             self._tc.sent_payloads.append(kw.get("json"))
-            return PerLedReachabilityPollTests._MockResponse()
+            return PerLedReachabilityPollTests._MockResponse(
+                should_fail=getattr(self._tc, "fail_post", False)
+            )
 
     def _mock_session(self):
         return PerLedReachabilityPollTests._MockSession(self)
@@ -638,7 +683,7 @@ class PerLedReachabilityPollTests(unittest.TestCase):
         """_repost_per_led returns False when POST fails."""
 
         class FailingSession:
-            async def post(self, url, **kw):
+            def post(self, url, **kw):
                 raise Exception("connection refused")
 
         result = asyncio.run(
@@ -656,6 +701,119 @@ class PerLedReachabilityPollTests(unittest.TestCase):
             )
         )
         self.assertTrue(result)
+
+    def test_repost_http_error_returns_false(self):
+        """A 4xx/5xx from WLED is a failure, not 'recovered'."""
+        self.fail_post = True
+        with self.assertLogs(scheduler._LOGGER, level="WARNING") as logs:
+            result = asyncio.run(
+                self.sched._repost_per_led(
+                    self._mock_session(), self.base, self.host, {"on": True, "seg": []}
+                )
+            )
+        self.assertFalse(result)
+        self.assertFalse(any("Recovered" in line for line in logs.output))
+
+    def test_poll_retries_after_failed_repost(self):
+        """Failed repost leaves the host marked for recovery on the next poll."""
+        self.fail_post = True
+        info = {"uptime": 100.0, "leds": {"count": 5}}
+        asyncio.run(self._run_poll(info_response=info, uptime_drop=True))
+        self.assertEqual(len(self.sent_payloads), 1)
+        self.assertIn(self.host, self.sched._unreachable_per_led_hosts)
+        self.assertIsNone(self.sched._per_led_host_uptime.get(self.host))
+        # Next poll: WLED accepts it now, so the host is recovered.
+        self.fail_post = False
+        asyncio.run(self._run_poll(info_response=info))
+        self.assertEqual(len(self.sent_payloads), 2)
+        self.assertNotIn(self.host, self.sched._unreachable_per_led_hosts)
+        self.assertEqual(self.sched._per_led_host_uptime.get(self.host), 100.0)
+
+    def test_poll_no_repost_outside_show_window(self):
+        """Restart after cutoff or before sunset: don't turn the lights on."""
+        self.in_window = False
+        info = {"uptime": 100.0, "leds": {"count": 5}}
+        asyncio.run(self._run_poll(info_response=info, uptime_drop=True))
+        self.assertEqual(len(self.sent_payloads), 0)
+        # Restart recorded as handled, so it isn't reposted later either.
+        self.assertEqual(self.sched._per_led_host_uptime.get(self.host), 100.0)
+        self.in_window = True
+        asyncio.run(self._run_poll(info_response=info))
+        self.assertEqual(len(self.sent_payloads), 0)
+
+    def test_poll_skips_repost_while_apply_running(self):
+        """Apply in progress: no stale repost; state left for the next poll."""
+        info = {"uptime": 100.0, "leds": {"count": 5}}
+
+        async def run_with_lock_held():
+            async with self.sched._apply_lock:
+                await self._run_poll(info_response=info, uptime_drop=True)
+
+        asyncio.run(run_with_lock_held())
+        self.assertEqual(len(self.sent_payloads), 0)
+        self.assertEqual(self.sched._per_led_host_uptime.get(self.host), 10000.0)
+
+    def test_poll_holds_apply_lock_during_repost(self):
+        """An apply that starts during a repost waits for it to finish."""
+        info = {"uptime": 100.0, "leds": {"count": 5}}
+        seen = []
+        orig = self.sched._repost_per_led
+
+        async def spy(*a, **k):
+            seen.append(self.sched._apply_lock.locked())
+            return await orig(*a, **k)
+
+        self.sched._repost_per_led = spy
+        asyncio.run(self._run_poll(info_response=info, uptime_drop=True))
+        self.assertEqual(seen, [True])
+        self.assertFalse(self.sched._apply_lock.locked())
+
+    def test_apply_marks_host_current_so_poll_does_not_repost(self):
+        """After a per-LED apply, the poll sees nothing pending."""
+        self.sched._per_led_host_uptime[self.host] = 10000.0
+        session = self._mock_session()
+        asyncio.run(self.sched._mirror_per_led(
+            session, self.base, {"leds": {"count": 3}, "uptime": 100.0},
+            {scheduler.CONF_STATIC_COLORS_PAL: {"normal": [[255, 0, 0], [0, 255, 0]]}},
+            {"season": "normal"}, {"bri": 200},
+        ))
+        self.assertEqual(len(self.sent_payloads), 1)
+        info = {"uptime": 160.0, "leds": {"count": 3}}
+        asyncio.run(self._run_poll(info_response=info))
+        self.assertEqual(len(self.sent_payloads), 1)
+
+
+
+class ShowWindowTests(unittest.TestCase):
+    """_in_show_window: sunset through cutoff, including a cutoff after midnight."""
+
+    def _check(self, now_hm, cutoff_hm, sunset_hm=(16, 45)):
+        sched = scheduler.HolidayLightScheduler.__new__(scheduler.HolidayLightScheduler)
+        sched.hass = object()
+        sched._options = lambda: {
+            scheduler.CONF_CUTOFF_HOUR: cutoff_hm[0],
+            scheduler.CONF_CUTOFF_MINUTE: cutoff_hm[1],
+        }
+        day = datetime(2026, 12, 6)
+        fake_now = day.replace(hour=now_hm[0], minute=now_hm[1])
+        sunset = day.replace(hour=sunset_hm[0], minute=sunset_hm[1])
+        fake_dt = types.SimpleNamespace(now=lambda: fake_now, as_local=lambda d: d)
+        with unittest.mock.patch.object(scheduler, "dt_util", fake_dt),                 unittest.mock.patch.object(scheduler, "get_astral_event_date",
+                                           lambda hass, event, date: sunset):
+            return sched._in_show_window()
+
+    def test_evening_cutoff(self):
+        self.assertFalse(self._check((12, 0), (23, 0)))
+        self.assertTrue(self._check((16, 45), (23, 0)))
+        self.assertTrue(self._check((22, 59), (23, 0)))
+        self.assertFalse(self._check((23, 0), (23, 0)))
+        self.assertFalse(self._check((2, 0), (23, 0)))
+
+    def test_cutoff_after_midnight(self):
+        self.assertTrue(self._check((23, 30), (1, 0)))
+        self.assertTrue(self._check((0, 30), (1, 0)))
+        self.assertFalse(self._check((1, 0), (1, 0)))
+        self.assertFalse(self._check((12, 0), (1, 0)))
 
 
 if __name__ == "__main__":
