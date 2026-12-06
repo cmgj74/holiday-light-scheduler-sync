@@ -32,6 +32,7 @@
           "enabled": "Enable the built-in scheduler",
           "min_minutes": "Minimum minutes between looks",
           "max_minutes": "Maximum minutes between looks",
+          "sunset_offset_minutes": "Start time: minutes from sunset (negative = before, e.g. -20; positive = after)",
           "cutoff_hour": "Cutoff hour",
           "cutoff_minute": "Cutoff minute",
           "mode": "Look selection mode — how looks are chosen from the library",

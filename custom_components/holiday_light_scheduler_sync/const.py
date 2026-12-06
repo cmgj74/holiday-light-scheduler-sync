@@ -7,6 +7,7 @@ DEFAULT_HOST = "192.168.1.230"
 
 CONF_MIN_MINUTES = "min_minutes"
 CONF_MAX_MINUTES = "max_minutes"
+CONF_SUNSET_OFFSET = "sunset_offset_minutes"
 CONF_CUTOFF_HOUR = "cutoff_hour"
 CONF_CUTOFF_MINUTE = "cutoff_minute"
 CONF_MODE = "mode"
@@ -52,6 +53,7 @@ DEFAULT_OPTIONS = {
     CONF_ENABLED: True,
     CONF_MIN_MINUTES: 5,
     CONF_MAX_MINUTES: 10,
+    CONF_SUNSET_OFFSET: 0,
     CONF_CUTOFF_HOUR: 23,
     CONF_CUTOFF_MINUTE: 0,
     CONF_MODE: "random",

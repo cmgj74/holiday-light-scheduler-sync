@@ -799,13 +799,16 @@ class PerLedReachabilityPollTests(unittest.TestCase):
 class ShowWindowTests(unittest.TestCase):
     """_in_show_window: sunset through cutoff, including a cutoff after midnight."""
 
-    def _check(self, now_hm, cutoff_hm, sunset_hm=(16, 45)):
+    def _check(self, now_hm, cutoff_hm, sunset_hm=(16, 45), offset=None):
         sched = scheduler.HolidayLightScheduler.__new__(scheduler.HolidayLightScheduler)
         sched.hass = object()
-        sched._options = lambda: {
+        opts = {
             scheduler.CONF_CUTOFF_HOUR: cutoff_hm[0],
             scheduler.CONF_CUTOFF_MINUTE: cutoff_hm[1],
         }
+        if offset is not None:
+            opts[scheduler.CONF_SUNSET_OFFSET] = offset
+        sched._options = lambda: opts
         day = datetime(2026, 12, 6)
         fake_now = day.replace(hour=now_hm[0], minute=now_hm[1])
         sunset = day.replace(hour=sunset_hm[0], minute=sunset_hm[1])
@@ -820,6 +823,41 @@ class ShowWindowTests(unittest.TestCase):
         self.assertTrue(self._check((22, 59), (23, 0)))
         self.assertFalse(self._check((23, 0), (23, 0)))
         self.assertFalse(self._check((2, 0), (23, 0)))
+
+    def test_negative_offset_starts_before_sunset(self):
+        # Sunset 16:45, offset -20 -> window opens at 16:25.
+        self.assertFalse(self._check((16, 24), (23, 0), offset=-20))
+        self.assertTrue(self._check((16, 25), (23, 0), offset=-20))
+        self.assertFalse(self._check((16, 30), (23, 0)))  # no offset: still before sunset
+
+    def test_positive_offset_starts_after_sunset(self):
+        self.assertFalse(self._check((17, 0), (23, 0), offset=30))
+        self.assertTrue(self._check((17, 15), (23, 0), offset=30))
+
+    def _schedule(self, now_hm, offset, sunsets):
+        """Run _schedule_sunset; return the time it scheduled the first look."""
+        sched = scheduler.HolidayLightScheduler.__new__(scheduler.HolidayLightScheduler)
+        sched.hass = object()
+        sched._options = lambda: {scheduler.CONF_SUNSET_OFFSET: offset}
+        fake_now = datetime(2026, 12, 6, *now_hm)
+        fake_dt = types.SimpleNamespace(now=lambda: fake_now, as_local=lambda d: d)
+        scheduled = []
+        with unittest.mock.patch.object(scheduler, "dt_util", fake_dt),                 unittest.mock.patch.object(scheduler, "get_astral_event_date",
+                                           lambda hass, event, day: sunsets[day.day]),                 unittest.mock.patch.object(scheduler, "async_track_point_in_utc_time",
+                                           lambda hass, cb, when: scheduled.append(when)):
+            sched._schedule_sunset()
+        return scheduled[0]
+
+    def test_schedule_uses_offset(self):
+        sunsets = {6: datetime(2026, 12, 6, 16, 45), 7: datetime(2026, 12, 7, 16, 45)}
+        self.assertEqual(self._schedule((12, 0), -20, sunsets), datetime(2026, 12, 6, 16, 25))
+        self.assertEqual(self._schedule((12, 0), 15, sunsets), datetime(2026, 12, 6, 17, 0))
+        self.assertEqual(self._schedule((12, 0), 0, sunsets), datetime(2026, 12, 6, 16, 45))
+
+    def test_schedule_rolls_to_tomorrow_after_todays_start(self):
+        sunsets = {6: datetime(2026, 12, 6, 16, 45), 7: datetime(2026, 12, 7, 16, 46)}
+        # 16:30 is after today's 16:25 start (offset -20) -> tomorrow 16:26.
+        self.assertEqual(self._schedule((16, 30), -20, sunsets), datetime(2026, 12, 7, 16, 26))
 
     def test_cutoff_after_midnight(self):
         self.assertTrue(self._check((23, 30), (1, 0)))

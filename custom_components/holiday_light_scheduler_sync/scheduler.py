@@ -43,6 +43,7 @@ from .const import (
     CONF_PALETTE_AUTO_SYNC,
     CONF_PER_LED_HOSTS,
     CONF_STATIC_COLORS_PAL,
+    CONF_SUNSET_OFFSET,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
@@ -121,37 +122,47 @@ class HolidayLightScheduler:
         cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
         return dt_util.now().time() >= cutoff
 
+    def _start_time(self, day) -> datetime | None:
+        """Start of the show on ``day``: sunset plus the configured offset.
+
+        A negative offset starts before sunset (e.g. -20 = 20 minutes early).
+        Returns None when Home Assistant has no sunset for that day.
+        """
+        sunset = get_astral_event_date(self.hass, "sunset", day)
+        if sunset is None:
+            return None
+        offset = int(self._options().get(CONF_SUNSET_OFFSET, 0) or 0)
+        return sunset + timedelta(minutes=offset)
+
     def _in_show_window(self) -> bool:
-        """True between today's sunset and the cutoff, when looks are shown.
+        """True between today's start time (sunset + offset) and the cutoff.
 
         Handles a cutoff after midnight (e.g. 01:00): the window then runs
-        from sunset through midnight and on until the cutoff.
+        from the start time through midnight and on until the cutoff.
         """
         options = self._options()
         cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
         now = dt_util.now()
-        sunset = get_astral_event_date(self.hass, "sunset", now.date())
-        if sunset is None:
+        start = self._start_time(now.date())
+        if start is None:
             return False
-        sunset_time = dt_util.as_local(sunset).time()
-        if cutoff > sunset_time:
-            return sunset_time <= now.time() < cutoff
-        return now.time() >= sunset_time or now.time() < cutoff
+        start_time = dt_util.as_local(start).time()
+        if cutoff > start_time:
+            return start_time <= now.time() < cutoff
+        return now.time() >= start_time or now.time() < cutoff
 
     def _schedule_sunset(self) -> None:
         now = dt_util.now()
-        sunset = get_astral_event_date(self.hass, "sunset", now.date())
-        if sunset is None:
+        start = self._start_time(now.date())
+        if start is None:
             _LOGGER.warning("No sunset available; retrying in one hour")
             self._unsub = async_call_later(self.hass, 3600, self._sunset_arrived)
             return
-        # If today's sunset has already passed, schedule tomorrow's so the
-        # first look fires at the next sunset instead of immediately on start.
-        if dt_util.as_local(sunset) <= now:
-            sunset = get_astral_event_date(
-                self.hass, "sunset", (now + timedelta(days=1)).date()
-            )
-            if sunset is None:
+        # If today's start time has already passed, schedule tomorrow's so the
+        # first look fires at the next start instead of immediately on start-up.
+        if dt_util.as_local(start) <= now:
+            start = self._start_time((now + timedelta(days=1)).date())
+            if start is None:
                 _LOGGER.warning(
                     "No sunset available for tomorrow; retrying in one hour"
                 )
@@ -159,9 +170,9 @@ class HolidayLightScheduler:
                     self.hass, 3600, self._sunset_arrived
                 )
                 return
-        _LOGGER.debug("Next look scheduled at sunset %s", sunset)
+        _LOGGER.debug("Next look scheduled at %s (sunset + offset)", start)
         self._unsub = async_track_point_in_utc_time(
-            self.hass, self._sunset_arrived, sunset
+            self.hass, self._sunset_arrived, start
         )
 
     async def _sunset_arrived(self, _now: datetime) -> None:

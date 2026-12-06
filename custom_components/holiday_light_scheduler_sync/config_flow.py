@@ -18,6 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 
 from .const import (
     CONF_CUTOFF_HOUR,
+    CONF_SUNSET_OFFSET,
     CONF_CUTOFF_MINUTE,
     CONF_ENABLED,
     CONF_FESTIVE_ONLY,
@@ -299,6 +300,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
             vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
             vol.Required(CONF_MAX_MINUTES, default=current[CONF_MAX_MINUTES]): number(CONF_MAX_MINUTES, 1, 240),
+            vol.Required(CONF_SUNSET_OFFSET, default=current[CONF_SUNSET_OFFSET]): number(CONF_SUNSET_OFFSET, -120, 120),
             vol.Required(CONF_CUTOFF_HOUR, default=current[CONF_CUTOFF_HOUR]): number(CONF_CUTOFF_HOUR, 0, 23),
             vol.Required(CONF_CUTOFF_MINUTE, default=current[CONF_CUTOFF_MINUTE]): number(CONF_CUTOFF_MINUTE, 0, 59),
             vol.Required(

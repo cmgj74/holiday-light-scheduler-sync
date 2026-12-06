@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.3.65||
+- New option: start time as minutes from sunset (-120 to +120, default 0). Negative starts before sunset (e.g. -20 = 20 minutes early), positive after. The first look fires at sunset + offset, and the per-LED recovery window opens at the same time.
 ## 0.3.64||
 - Fix variegated (and per-LED) going black after any animated look (random/adapt/exact, or mix landing on one). Reproduced live on WLED 16.0.1: switching a segment's effect to Solid, or changing its range, in the same request as the per-LED `i` colors makes WLED reset the segment on its next frame, wiping the colors; the segment is frozen by `i`, so it stays black until the next look. Variegated and per-LED now send a prepare request first (Solid, saved layout, leftover segments removed), wait 100 ms, then send the colors alone. Verified on the main after adapt, exact, static and variegated looks (339/339 bulbs correct in every frame) and on .217 after an animated effect (5/5; the old request gave 0/5).
 - Per-LED recovery reposts send the stored prepare request before the colors, since a rebooted secondary may have a different effect or range.
