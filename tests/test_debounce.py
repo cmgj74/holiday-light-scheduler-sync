@@ -838,6 +838,8 @@ class ShowWindowTests(unittest.TestCase):
         """Run _schedule_sunset; return the time it scheduled the first look."""
         sched = scheduler.HolidayLightScheduler.__new__(scheduler.HolidayLightScheduler)
         sched.hass = object()
+        sched._unsub = None
+        sched._enabled = True
         sched._options = lambda: {scheduler.CONF_SUNSET_OFFSET: offset}
         fake_now = datetime(2026, 12, 6, *now_hm)
         fake_dt = types.SimpleNamespace(now=lambda: fake_now, as_local=lambda d: d)
@@ -864,6 +866,104 @@ class ShowWindowTests(unittest.TestCase):
         self.assertTrue(self._check((0, 30), (1, 0)))
         self.assertFalse(self._check((1, 0), (1, 0)))
         self.assertFalse(self._check((12, 0), (1, 0)))
+
+
+
+class StopScheduleTests(unittest.TestCase):
+    """Stop must really stop: one look timer at a time, no applies after Stop,
+    and the stopped state survives restarts and reloads."""
+
+    def setUp(self):
+        self.sched = scheduler.HolidayLightScheduler.__new__(scheduler.HolidayLightScheduler)
+        self.updates = []
+        self.sched.entry = types.SimpleNamespace(options={})
+
+        def update_entry(entry, options):
+            self.updates.append(options)
+            entry.options = options
+            return True
+
+        self.sched.hass = types.SimpleNamespace(
+            config_entries=types.SimpleNamespace(async_update_entry=update_entry)
+        )
+        self.sched._unsub = None
+        self.sched._per_led_poll_unsub = None
+        self.sched._enabled = True
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_HOUR: 23, scheduler.CONF_CUTOFF_MINUTE: 59,
+            scheduler.CONF_MIN_MINUTES: 5, scheduler.CONF_MAX_MINUTES: 10,
+        }
+        self.timers = []  # [callback, cancelled?]
+
+        def call_later(hass, delay, cb):
+            timer = [cb, False]
+            self.timers.append(timer)
+
+            def cancel():
+                timer[1] = True
+            return cancel
+
+        self._patches = [
+            unittest.mock.patch.object(scheduler, "async_call_later", call_later),
+            unittest.mock.patch.object(
+                scheduler, "async_track_point_in_utc_time",
+                lambda hass, cb, when: call_later(hass, 0, cb)),
+            unittest.mock.patch.object(
+                scheduler, "get_astral_event_date",
+                lambda hass, event, day: datetime.combine(day, datetime.min.time()).replace(hour=23, minute=58)),
+            unittest.mock.patch.object(
+                scheduler, "dt_util",
+                types.SimpleNamespace(now=lambda: datetime(2026, 12, 6, 12, 0), as_local=lambda d: d)),
+        ]
+        for patch in self._patches:
+            patch.start()
+
+    def tearDown(self):
+        for patch in self._patches:
+            patch.stop()
+
+    def active(self):
+        return [t for t in self.timers if not t[1]]
+
+    def test_repeated_reschedules_keep_one_timer(self):
+        # Each "Apply look now" reschedules; before, every press left its
+        # timer running, so Stop cancelled only the newest one.
+        for _ in range(30):
+            self.sched._schedule_next()
+        self.assertEqual(len(self.active()), 1)
+        self.sched.async_stop()
+        self.assertEqual(self.active(), [])
+
+    def test_scheduled_apply_skipped_when_stopped(self):
+        self.sched._enabled = False
+        self.sched.last_result = None
+        result = asyncio.run(self.sched._apply())
+        self.assertEqual(result, {"skipped": "stopped"})
+
+    def test_stop_button_saves_disabled_and_start_saves_enabled(self):
+        self.sched.async_set_enabled(False)
+        self.assertFalse(self.sched.enabled)
+        self.assertEqual(self.updates[-1][scheduler.CONF_ENABLED], False)
+        self.assertEqual(self.active(), [])
+        self.sched.async_set_enabled(True)
+        self.assertTrue(self.sched.enabled)
+        self.assertEqual(self.updates[-1][scheduler.CONF_ENABLED], True)
+        # Start schedules exactly one look timer plus the poll timer.
+        self.assertEqual(len(self.active()), 2)
+
+    def test_start_twice_does_not_duplicate_timers(self):
+        self.sched.async_start()
+        self.sched.async_start()
+        self.assertEqual(len(self.active()), 2)  # one look timer, one poll timer
+
+    def test_unload_stop_does_not_save(self):
+        self.sched.async_stop()
+        self.assertEqual(self.updates, [])
+
+    def test_no_save_when_already_in_that_state(self):
+        self.sched.entry.options = {scheduler.CONF_ENABLED: False}
+        self.sched.async_set_enabled(False)
+        self.assertEqual(self.updates, [])
 
 
 if __name__ == "__main__":

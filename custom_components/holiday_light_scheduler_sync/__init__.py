@@ -8,7 +8,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 
-from .const import DOMAIN, PLATFORMS
+from .const import CONF_ENABLED, DOMAIN, PLATFORMS
 from .coordinator import HolidayLightCoordinator
 from .govee_bridge import GoveeBridge
 from .hue_bridge import HueBridge
@@ -39,7 +39,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "unsub_hue": unsub_hue,
     }
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    scheduler.async_start()
+    # Respect a saved Stop: only start when the schedule is enabled.
+    if scheduler.enabled:
+        scheduler.async_start()
+    hass.data[DOMAIN][entry.entry_id]["options_snapshot"] = _options_without_enabled(entry)
     entry.async_on_unload(unsub_bridge)
     entry.async_on_unload(unsub_twinkly)
     entry.async_on_unload(unsub_hue)
@@ -59,7 +62,24 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
+def _options_without_enabled(entry: ConfigEntry) -> dict:
+    return {k: v for k, v in entry.options.items() if k != CONF_ENABLED}
+
+
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    # Start/Stop saves CONF_ENABLED and has already started or stopped the
+    # scheduler; reloading would only restart it. Reload for anything else.
+    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    if runtime.get("options_snapshot") == _options_without_enabled(entry):
+        # Only "enabled" changed (e.g. from the options form): apply it.
+        scheduler = runtime.get("scheduler")
+        wanted = bool(entry.options.get(CONF_ENABLED, True))
+        if scheduler is not None and scheduler.enabled != wanted:
+            if wanted:
+                scheduler.async_start()
+            else:
+                scheduler.async_stop()
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -92,7 +112,7 @@ def _register_service(hass: HomeAssistant) -> None:
         else:
             runtimes = list(hass.data.get(DOMAIN, {}).values())
         for runtime in runtimes:
-            runtime["scheduler"].async_stop()
+            runtime["scheduler"].async_set_enabled(False)
             _LOGGER.info("Schedule stopped for %s", runtime["coordinator"].host)
 
     async def start_schedule(call: ServiceCall) -> None:
@@ -103,7 +123,7 @@ def _register_service(hass: HomeAssistant) -> None:
         else:
             runtimes = list(hass.data.get(DOMAIN, {}).values())
         for runtime in runtimes:
-            runtime["scheduler"].async_start()
+            runtime["scheduler"].async_set_enabled(True)
             _LOGGER.info("Schedule started for %s", runtime["coordinator"].host)
 
     hass.services.async_register(

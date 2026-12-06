@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.3.66||
+- Fix "Stop schedule" not stopping. Each "Apply look now" scheduled the next look without cancelling the previous timer, so presses piled up timers and Stop cancelled only the newest; the rest still fired (and a fired timer didn't check whether the schedule was stopped). Now every reschedule cancels the pending timer first, scheduled looks are skipped while stopped, and starting twice can't duplicate the look or poll timers.
+- Stop/Start is now remembered across Home Assistant restarts and integration reloads: the buttons, the "Scheduler enabled" switch and the start/stop services save it in the options (without reloading), and setup only starts the schedule when it's enabled.
+- Fix the "Allow warm Christmas looks" switch, which awaited a non-awaitable Home Assistant call.
 ## 0.3.65||
 - New option: start time as minutes from sunset (-120 to +120, default 0). Negative starts before sunset (e.g. -20 = 20 minutes early), positive after. The first look fires at sunset + offset, and the per-LED recovery window opens at the same time.
 ## 0.3.64||

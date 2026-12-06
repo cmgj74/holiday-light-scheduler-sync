@@ -105,7 +105,7 @@ class HolidayLightStopScheduleButton(CoordinatorEntity[HolidayLightCoordinator],
         self._attr_unique_id = f"{entry_id}_stop_schedule"
 
     async def async_press(self) -> None:
-        self._scheduler.async_stop()
+        self._scheduler.async_set_enabled(False)
 
 
 class HolidayLightStartScheduleButton(CoordinatorEntity[HolidayLightCoordinator], ButtonEntity):
@@ -119,4 +119,4 @@ class HolidayLightStartScheduleButton(CoordinatorEntity[HolidayLightCoordinator]
         self._attr_unique_id = f"{entry_id}_start_schedule"
 
     async def async_press(self) -> None:
-        self._scheduler.async_start()
+        self._scheduler.async_set_enabled(True)

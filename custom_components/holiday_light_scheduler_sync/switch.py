@@ -58,18 +58,19 @@ class HlsSwitch(CoordinatorEntity[HolidayLightCoordinator], SwitchEntity):
     async def _set(self, value: bool) -> None:
         options = dict(self._entry.options)
         options[self._key] = value
-        await self.hass.config_entries.async_update_entry(self._entry, options=options)
+        # async_update_entry is a callback that returns a bool, not a coroutine.
+        self.hass.config_entries.async_update_entry(self._entry, options=options)
 
     async def async_turn_on(self, **kwargs) -> None:
         if self._key == CONF_ENABLED:
-            self._scheduler.async_start()
+            self._scheduler.async_set_enabled(True)
         else:
             await self._set(True)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
         if self._key == CONF_ENABLED:
-            self._scheduler.async_stop()
+            self._scheduler.async_set_enabled(False)
         else:
             await self._set(False)
         self.async_write_ha_state()

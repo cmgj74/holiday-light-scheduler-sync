@@ -92,13 +92,36 @@ class HolidayLightScheduler:
         self._schedule_per_led_reachability_poll()
 
     def async_stop(self) -> None:
+        """Stop timers for this run (also used on unload; doesn't persist)."""
         self._enabled = False
-        if self._unsub:
-            self._unsub()
-            self._unsub = None
+        self._cancel_look_timer()
         if self._per_led_poll_unsub:
             self._per_led_poll_unsub()
             self._per_led_poll_unsub = None
+
+    def async_set_enabled(self, enabled: bool) -> None:
+        """Start or stop the schedule and remember it across restarts.
+
+        Used by the Start/Stop buttons, the "Scheduler enabled" switch and the
+        start/stop services. Saves CONF_ENABLED in the options; the update
+        listener skips the reload when only this option changed.
+        """
+        if enabled:
+            self.async_start()
+        else:
+            self.async_stop()
+        if bool(self.entry.options.get(CONF_ENABLED, True)) != enabled:
+            self.hass.config_entries.async_update_entry(
+                self.entry, options={**self.entry.options, CONF_ENABLED: enabled}
+            )
+
+    def _cancel_look_timer(self) -> None:
+        """Cancel the pending look timer. Every reschedule goes through here,
+        so there is only ever one timer: before, each "Apply look now" left
+        the previous timer running and Stop cancelled only the newest."""
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
 
     def async_restart(self) -> None:
         self.async_stop()
@@ -152,6 +175,9 @@ class HolidayLightScheduler:
         return now.time() >= start_time or now.time() < cutoff
 
     def _schedule_sunset(self) -> None:
+        self._cancel_look_timer()
+        if not self._enabled:
+            return
         now = dt_util.now()
         start = self._start_time(now.date())
         if start is None:
@@ -184,6 +210,7 @@ class HolidayLightScheduler:
         self._schedule_next()
 
     def _schedule_next(self) -> None:
+        self._cancel_look_timer()
         if not self._enabled:
             return
         options = self._options()
@@ -204,6 +231,10 @@ class HolidayLightScheduler:
         return result
 
     async def _apply(self, force: bool = False) -> dict[str, Any]:
+        if not force and not self._enabled:
+            # A timer that fired after Stop (or one scheduled before it).
+            _LOGGER.debug("Schedule stopped; skipping scheduled look")
+            return self.last_result or {"skipped": "stopped"}
         if not force and self._past_cutoff():
             _LOGGER.info("Cutoff reached; skipping scheduled look so WLED can stay off")
             return self.last_result or {"skipped": "cutoff"}
@@ -570,6 +601,11 @@ class HolidayLightScheduler:
     def _schedule_per_led_reachability_poll(self) -> None:
         """Poll each per-LED host's /json/info every 60s to catch power
         cycles that happen between applies (smart plug off at night)."""
+        if self._per_led_poll_unsub:
+            self._per_led_poll_unsub()
+            self._per_led_poll_unsub = None
+        if not self._enabled:
+            return
         self._per_led_poll_unsub = async_call_later(
             self.hass,
             60,
