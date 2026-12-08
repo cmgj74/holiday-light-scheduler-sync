@@ -36,6 +36,7 @@ from .const import (
     CONF_LIBRARY_SOURCE,
     CONF_LIBRARY_URL,
     CONF_LOOK_MODE,
+    LOOK_MODES,
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
     CONF_MIRROR_BRIGHTNESS,
@@ -329,8 +330,8 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 CONF_LOOK_MODE,
                 default=current[CONF_LOOK_MODE],
-                description="How looks are applied to your lights: random (library effects), static (solid palette colors, WLED only), variegated (mixed palette colors per LED, WLED only), or mix (random, static, or variegated each cycle).",
-            ): vol.In(["random", "static", "variegated", "mix"]),
+                description="How looks are applied to your lights: random (library effects), static (solid palette colors, WLED only), variegated (mixed palette colors per LED, WLED only), mix (rotates through random, static, variegated, and season palette each cycle), or season_palette (rotating palettes matched to the current season).",
+            ): vol.In([*LOOK_MODES]),
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
             vol.Required(CONF_HUE_AUTO, default=current[CONF_HUE_AUTO]): bool,

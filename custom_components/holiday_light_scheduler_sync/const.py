@@ -42,6 +42,11 @@ CONF_LIBRARY_URL = "library_url"
 CONF_ENABLED = "enabled"
 CONF_LOOK_MODE = "look_mode"
 CONF_STATIC_COLORS_PAL = "static_colors_palettes"
+
+# All supported look modes: random, static, variegated, mix (which itself
+# shuffles random/static/variegated/season_palette), and season_palette.
+# Used for both the look-mode selector and the mix sub-mode shuffle bag.
+LOOK_MODES = ["random", "static", "variegated", "mix", "season_palette"]
 CONF_MORNING_ENABLED = "morning_enabled"
 CONF_MORNING_MINUTES_BEFORE_SUNRISE = "morning_minutes_before_sunrise"
 

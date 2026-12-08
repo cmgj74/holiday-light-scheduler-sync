@@ -364,13 +364,13 @@ class HolidayLightScheduler:
         async def _turn_off_wled_host(host_entry: dict[str, Any]) -> None:
             host = host_entry["host"]
             try:
-                response = await session.post(
+                async with session.post(
                     f"http://{host}/json/state",
                     json={"on": False},
                     timeout=aiohttp.ClientTimeout(total=10),
-                )
-                response.raise_for_status()
-                _LOGGER.debug("Turned off WLED host %s", host)
+                ) as response:
+                    response.raise_for_status()
+                    _LOGGER.debug("Turned off WLED host %s", host)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to turn off WLED host %s: %s", host, err)
 

@@ -1143,8 +1143,14 @@ class StopReloadSwitchTests(unittest.TestCase):
             def raise_for_status(self):
                 pass
 
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
         class FakeSession:
-            async def post(self, url, json=None, timeout=None):
+            def post(self, url, json=None, timeout=None):
                 posted.append((url, json))
                 return FakeResp()
 
@@ -1162,6 +1168,126 @@ class StopReloadSwitchTests(unittest.TestCase):
             [("http://192.168.1.99/json/state", {"on": False})],
         )
         self.assertEqual(light_calls, [])
+
+    def test_schedule_next_end_of_show_false_does_not_turn_off(self):
+        # Manual apply after cutoff (end_of_show=False) reschedules sunset
+        # without turning everything off, so a manually applied look stays on.
+        turn_off_called = []
+
+        async def fake_turn_off():
+            turn_off_called.append(True)
+
+        sunset_called = []
+
+        def fake_schedule_sunset():
+            sunset_called.append(True)
+
+        self.sched._past_cutoff = lambda: True
+        self.sched._async_turn_off_everything = fake_turn_off
+        self.sched._schedule_sunset = fake_schedule_sunset
+        self.sched.hass = types.SimpleNamespace(async_create_task=lambda coro: None)
+
+        self.sched._schedule_next(end_of_show=False)
+
+        self.assertEqual(turn_off_called, [])
+        self.assertEqual(sunset_called, [True])
+
+    def test_turn_off_everything_parallel_one_failing_host(self):
+        # All WLED hosts are POSTed even when one is unreachable; the failure
+        # is logged as a warning and does not block the others.
+        posted = []
+
+        class FakeResp:
+            status = 200
+
+            def raise_for_status(self):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+        class FakeSession:
+            def post(self, url, json=None, timeout=None):
+                posted.append((url, json))
+                if "192.168.1.217" in url:
+                    raise OSError("connection refused")
+                return FakeResp()
+
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_TIME: "23:59",
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+            scheduler.CONF_SWITCH_ENTITIES: ["switch.porch"],
+            scheduler.CONF_MIRROR_HOSTS: [
+                {"host": "192.168.1.217", "mode": "mirror"},
+                {"host": "192.168.1.218", "mode": "mirror"},
+            ],
+            scheduler.CONF_PER_LED_HOSTS: [],
+        }
+        self.sched.coordinator = types.SimpleNamespace(host="192.168.1.99")
+
+        with unittest.mock.patch(
+            "scheduler.async_get_clientsession", return_value=FakeSession()
+        ), unittest.mock.patch.object(
+            scheduler._LOGGER, "warning"
+        ) as mock_warning:
+            asyncio.run(self.sched._async_turn_off_everything())
+
+        # All three hosts attempted despite one failure.
+        hosts = [p[0] for p in posted]
+        self.assertIn("http://192.168.1.99/json/state", hosts)
+        self.assertIn("http://192.168.1.217/json/state", hosts)
+        self.assertIn("http://192.168.1.218/json/state", hosts)
+        # Failure surfaced as a warning.
+        self.assertTrue(mock_warning.called)
+        self.assertIn("192.168.1.217", str(mock_warning.call_args))
+
+    def test_turn_off_non_2xx_logs_warning(self):
+        # A non-2xx WLED reply raises via raise_for_status() and is logged as
+        # a warning instead of being silently ignored.
+        posted = []
+
+        class FakeResp:
+            status = 500
+
+            def raise_for_status(self):
+                raise OSError("HTTP 500")
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+        class FakeSession:
+            def post(self, url, json=None, timeout=None):
+                posted.append((url, json))
+                return FakeResp()
+
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_TIME: "23:59",
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+            scheduler.CONF_SWITCH_ENTITIES: ["switch.porch"],
+            scheduler.CONF_MIRROR_HOSTS: [],
+            scheduler.CONF_PER_LED_HOSTS: [],
+        }
+        self.sched.coordinator = types.SimpleNamespace(host="192.168.1.99")
+
+        with unittest.mock.patch(
+            "scheduler.async_get_clientsession", return_value=FakeSession()
+        ), unittest.mock.patch.object(
+            scheduler._LOGGER, "warning"
+        ) as mock_warning:
+            asyncio.run(self.sched._async_turn_off_everything())
+
+        self.assertEqual(len(posted), 1)
+        self.assertTrue(mock_warning.called)
+        self.assertIn("Failed to turn off WLED host", str(mock_warning.call_args))
+        self.assertIn("192.168.1.99", str(mock_warning.call_args))
 
 
 class MorningWindowApplyTests(unittest.TestCase):

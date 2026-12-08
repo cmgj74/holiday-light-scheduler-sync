@@ -1822,6 +1822,150 @@ def plan_variegated_colors(
     }
 
 
+def plan_season_palette(
+    settings: dict | None,
+    snapshot: dict,
+    holiday_id: str,
+    palettes: dict[str, list[list[int]]],
+    *,
+    options: dict | None = None,
+) -> dict:
+    """Build a per-LED WLED payload from the current season's palette.
+
+    Deals the season's palette colors round-robin across every LED so the
+    strip shows a rotating mix of the season's colors, with adjacent LEDs
+    kept different. Guarantees at least 2 festive kinds (red/green/white)
+    for Christmas when festive_mix is on. Chunks each POST body under
+    WLED's request limit and returns ``payload`` (first chunk) plus
+    ``payloads`` (all chunks) with a ``prepare`` request, mirroring
+    plan_variegated_colors' structure so the scheduler can POST each chunk.
+    WLED only.
+    """
+    options = options or {}
+    rng = random.Random()
+
+    snapshot = ensure_saved_layout(settings, snapshot or {}, dry_run=True)
+    state = snapshot.get("state", {})
+    segments = state.get("seg", [])
+
+    palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
+    if not palette:
+        palette = [[255, 255, 255]]
+
+    # Deduplicate + shuffle the season palette so colors are dealt round-robin:
+    # each color is used at most once before any repeat.
+    palette_colors: list[list[int]] = []
+    seen: set = set()
+    for entry in palette:
+        c = resolve_color(entry)
+        key = tuple(c)
+        if key not in seen:
+            seen.add(key)
+            palette_colors.append(c)
+    if not palette_colors:
+        palette_colors = [[255, 255, 255]]
+    rng.shuffle(palette_colors)
+    n_colors = len(palette_colors)
+
+    live_ids = [
+        s.get("id") for s in ((snapshot or {}).get("state") or {}).get("seg") or []
+    ]
+    seg_start_by_id: dict[int, int] = {}
+    geometry_by_id: dict[int, dict] = {}
+    led_entries: list[tuple[int, int, str]] = []
+    colors: list[list[int]] = []
+    led_counter = 0
+    for seg in segments:
+        start = int(seg.get("start", 0))
+        stop = int(seg.get("stop", 0))
+        if stop <= start:
+            continue
+        seg_id = seg.get("id", 0)
+        seg_start_by_id[seg_id] = start
+        geometry_by_id[seg_id] = {"start": start, "stop": stop}
+        for key in ("grp", "spc"):
+            if key in seg:
+                geometry_by_id[seg_id][key] = seg[key]
+        pos = start
+        while pos < stop:
+            color = palette_colors[led_counter % n_colors]
+            # Keep adjacent LEDs from matching: if this color equals the
+            # previous LED's color and we have >= 2 distinct colors, advance
+            # one more in the cycle so the next color differs.
+            if colors and color == colors[-1] and n_colors > 1:
+                color = palette_colors[(led_counter + 1) % n_colors]
+            colors.append(color)
+            led_entries.append((seg_id, pos, rgb_to_hex(color)))
+            pos += 1
+            led_counter += 1
+
+    # Christmas festive mix: guarantee at least 2 festive kinds (red/green/
+    # white), swapping non-festive LEDs without introducing repeats while
+    # colors stay distinct. led_entries stays parallel to colors.
+    colors = ensure_festive_mix(colors, palette, holiday_id, options)
+    led_entries = [
+        (seg_id, pos, rgb_to_hex(color))
+        for (seg_id, pos, _), color in zip(led_entries, colors)
+    ]
+
+    # Chunk into payloads of at most chunk_size LEDs each.
+    chunk_size = MAX_LEDS_PER_PAYLOAD
+    payloads: list[dict] = []
+    for i in range(0, len(led_entries), chunk_size):
+        chunk = led_entries[i:i + chunk_size]
+        by_seg: dict[int, list[tuple[int, str]]] = {}
+        for seg_id, pos, hex_color in chunk:
+            by_seg.setdefault(seg_id, []).append((pos, hex_color))
+        seg_updates: list[dict] = []
+        for seg_id, entries in by_seg.items():
+            entries.sort(key=lambda e: e[0])
+            seg_start = seg_start_by_id.get(seg_id, 0)
+            relative_start = entries[0][0] - seg_start
+            seg_updates.append(
+                {
+                    "id": seg_id,
+                    "i": [relative_start] + [c for _, c in entries],
+                    "on": True,
+                }
+            )
+        payloads.append(_payload_from_updates(state, seg_updates))
+
+    # Prepare request: switch each segment to Solid and restore the saved
+    # layout's geometry before the color payloads land.
+    keep_ids = set(geometry_by_id)
+    leftovers = [
+        {"id": sid, "stop": 0}
+        for sid in live_ids
+        if sid is not None and sid not in keep_ids
+    ]
+    prepare = {
+        "tt": 0,
+        "seg": [
+            {"id": sid, **geometry, "fx": 0}
+            for sid, geometry in geometry_by_id.items()
+        ]
+        + leftovers,
+    }
+
+    payload = payloads[0] if payloads else {
+        "on": True,
+        "bri": int(state.get("bri") or 255),
+        "seg": [],
+    }
+    summary = f"season palette ({holiday_id})"
+
+    return {
+        "season": holiday_id,
+        "mode": "season_palette",
+        "summary": summary,
+        "payload": payload,
+        "payloads": payloads,
+        "prepare": prepare,
+        "colors": colors,
+        "snapshot": snapshot,
+    }
+
+
 # Pause between the prepare request and the color payloads. WLED applies a
 # segment reset on its next frame (~25 ms at 40 fps); 80 ms and 150 ms both
 # landed every color in live tests on WLED 16.0.1, 100 ms leaves margin.
