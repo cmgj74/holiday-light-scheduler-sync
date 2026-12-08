@@ -461,6 +461,9 @@ def ensure_festive_mix(
     too small to offer a distinct festive color.
     """
     options = options or {}
+    # Migration: honor a saved festive_only="off" after the option key rename.
+    if "festive_mix" not in options and "festive_only" in options:
+        options["festive_mix"] = options["festive_only"]
     if not bool(options.get("festive_mix", True)) or holiday_id != "christmas":
         return colors
     if not colors:
@@ -1461,7 +1464,7 @@ def plan_look(
     holidays = holidays_from_library(library, effective)
     holiday = active_holiday(on_date, holidays, effective)
     hidden = set((settings or {}).get("hiddenLooks") or [])
-    festive = bool(options.get("festive_mix", True))
+    festive = bool(options.get("festive_mix", options.get("festive_only", True)))
     entries = usable_looks(holiday, hidden)
     entries = festive_only_looks(
         entries,

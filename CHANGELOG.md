@@ -1,5 +1,10 @@
 # Changelog
 ||
+## 0.3.70||
+- Fix release: `manifest.json` version bumped to 0.3.70 (was 0.3.68). `test_falls_back_to_normal_palette` in `test_plan_variegated_colors.py` now passes `festive_mix: False` since Christmas defaults to festive mix on.
+- Migration: a saved `festive_only="off"` is honored after the `festive_only` → `festive_mix` rename (checked in `ensure_festive_mix()` and `plan_look()`), so turning it off isn't silently reverted to on.
+- New direct unit tests for `ensure_festive_mix`, `festive_kinds`, `festive_only_looks`, and olive `[128, 128, 0]` classification in `tests/test_plan_static_colors.py`.
+||
 ## 0.3.68||
 - Restored `lime` in `COLOR_NAMES` (`[0, 255, 0]`): the Easter (`pink`, `yellow`, `purple`, `lime`) and St. Patrick's (`green`, `lime`) default palettes reference `lime`, but it was missing from the compiler's color table, so it fell back to white. `lime` resolves to the same RGB as `green`; the dedup in `plan_variegated_colors` already collapses same-RGB names into one unique color, so the palette pool isn't enlarged.
 ||

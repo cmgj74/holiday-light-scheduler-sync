@@ -130,6 +130,57 @@ class PlanStaticColorsTests(unittest.TestCase):
         festive_kinds = kinds & w.FESTIVE_KINDS
         self.assertGreaterEqual(len(festive_kinds), 2)
 
+    # ---- Direct unit tests for the new festive mix helpers ----
+
+    def test_ensure_festive_mix_guarantees_two_kinds(self):
+        # All-blue strip (0 festive kinds) -> ensure_festive_mix adds red + green.
+        colors = [[0, 0, 255], [0, 0, 255], [0, 0, 255]]
+        pool = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+        result = w.ensure_festive_mix(colors, pool, "christmas", {"festive_mix": True})
+        kinds = {w.color_kind(c) for c in result}
+        self.assertGreaterEqual(len(kinds & w.FESTIVE_KINDS), 2)
+
+    def test_ensure_festive_mix_defaults_to_on(self):
+        # Default (no options) for Christmas still guarantees >= 2 festive kinds.
+        colors = [[0, 0, 255], [0, 0, 255]]
+        pool = [[255, 0, 0], [0, 255, 0]]
+        result = w.ensure_festive_mix(colors, pool, "christmas")
+        kinds = {w.color_kind(c) for c in result}
+        self.assertGreaterEqual(len(kinds & w.FESTIVE_KINDS), 2)
+
+    def test_ensure_festive_mix_off_keeps_all_colors(self):
+        colors = [[255, 0, 0], [0, 0, 255]]
+        pool = [[255, 0, 0], [0, 0, 255]]
+        result = w.ensure_festive_mix(colors, pool, "christmas", {"festive_mix": False})
+        self.assertEqual(result, colors)
+
+    def test_ensure_festive_mix_non_christmas_keeps_all_colors(self):
+        colors = [[255, 165, 0], [128, 0, 128]]
+        pool = [[255, 165, 0], [128, 0, 128]]
+        result = w.ensure_festive_mix(colors, pool, "halloween", {"festive_mix": True})
+        self.assertEqual(result, colors)
+
+    def test_festive_kinds(self):
+        self.assertEqual(w.festive_kinds([[255, 0, 0], [0, 255, 0]]), {"red", "green"})
+        self.assertEqual(w.festive_kinds([[0, 0, 255]]), set())
+        self.assertEqual(w.festive_kinds([[255, 255, 255], [255, 0, 0]]), {"white", "red"})
+
+    def test_festive_only_looks_keeps_two_plus_festive(self):
+        looks = [
+            {"id": "x", "layers": [{"colors": [[255, 0, 0], [0, 255, 0]]}]},   # 2 kinds -> keep
+            {"id": "y", "layers": [{"colors": [[255, 0, 0], [255, 0, 0]]}]},   # 1 kind -> drop (not in strict ids)
+            {"id": "z", "layers": [{"colors": [[0, 0, 255]]}]},                # 0 kinds -> drop
+        ]
+        kept = w.festive_only_looks(looks, "christmas", True)
+        kept_ids = {e["id"] for e in kept}
+        self.assertIn("x", kept_ids)
+        self.assertNotIn("y", kept_ids)
+        self.assertNotIn("z", kept_ids)
+
+    def test_olive_classified_as_other(self):
+        # Olive [128, 128, 0] has green == red, so it falls through to "other".
+        self.assertEqual(w.color_kind([128, 128, 0]), "other")
+
 
 class PlanVariegatedColorsTests(unittest.TestCase):
     def test_each_led_gets_solid_color_from_palette(self):

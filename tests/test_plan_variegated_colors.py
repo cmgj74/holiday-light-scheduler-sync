@@ -95,7 +95,10 @@ class PlanVariegatedColorsTests(unittest.TestCase):
 
     def test_falls_back_to_normal_palette(self):
         palettes = {"normal": [[128, 128, 128]]}
-        result = w.plan_variegated_colors(None, SNAPSHOT, "christmas", palettes)
+        result = w.plan_variegated_colors(
+            None, SNAPSHOT, "christmas", palettes,
+            options={"festive_mix": False},
+        )
         expected = [[128, 128, 128]] * 30
         self.assertEqual(result["colors"], expected)
 
