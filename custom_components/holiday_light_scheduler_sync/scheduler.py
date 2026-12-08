@@ -346,7 +346,11 @@ class HolidayLightScheduler:
         session = async_get_clientsession(self.hass)
 
         # 1) WLED hosts: the main host from settings + mirror hosts +
-        #    per-LED hosts.
+        #    per-LED hosts. POSTs run in parallel so an unreachable host
+        #    (e.g. .217 with its switch off) doesn't delay turning off
+        #    the others. Response codes are checked via raise_for_status()
+        #    so a non-2xx reply surfaces as a warning instead of being
+        #    silently ignored.
         main_host = str(getattr(self.coordinator, "host", "") or "").strip().rstrip("/")
         hosts = normalise_hosts(
             ([main_host] if main_host else [])
@@ -356,17 +360,22 @@ class HolidayLightScheduler:
                 for h in options.get(CONF_PER_LED_HOSTS, [])
             ]
         )
-        for host_entry in hosts:
+
+        async def _turn_off_wled_host(host_entry: dict[str, Any]) -> None:
             host = host_entry["host"]
             try:
-                await session.post(
+                response = await session.post(
                     f"http://{host}/json/state",
                     json={"on": False},
                     timeout=aiohttp.ClientTimeout(total=10),
                 )
+                response.raise_for_status()
                 _LOGGER.debug("Turned off WLED host %s", host)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to turn off WLED host %s: %s", host, err)
+
+        if hosts:
+            await asyncio.gather(*(_turn_off_wled_host(h) for h in hosts))
 
         # 2) Hue / Twinkly / Govee picked lights.
         for conf_key in (

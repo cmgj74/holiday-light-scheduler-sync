@@ -1140,6 +1140,9 @@ class StopReloadSwitchTests(unittest.TestCase):
         class FakeResp:
             status = 200
 
+            def raise_for_status(self):
+                pass
+
         class FakeSession:
             async def post(self, url, json=None, timeout=None):
                 posted.append((url, json))

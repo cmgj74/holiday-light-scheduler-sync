@@ -1,5 +1,10 @@
 # Changelog
 ||
+## 0.4.10||
+- Fix: WLED turn-off POSTs now run in parallel via `asyncio.gather`, so an unreachable host (e.g. .217 with its switch off) no longer delays turning off the others.
+- Fix: turn-off WLED POSTs now check response codes via `raise_for_status()`, so a non-2xx reply surfaces as a warning instead of being silently ignored.
+- Test: `test_async_stop_and_turn_off_turns_switches_off` now gives its `FakeResp` a `raise_for_status()` method to match production behavior.
+
 ## 0.4.9||
 - Fix: `Apply look now` after the cutoff no longer turns everything off. `async_apply_now()` now calls `_schedule_next(end_of_show=False)` so it merely reschedules the next sunset; `_schedule_next()` gained an `end_of_show` flag (default `True`) so the scheduled chain still turns off at cutoff.
 
