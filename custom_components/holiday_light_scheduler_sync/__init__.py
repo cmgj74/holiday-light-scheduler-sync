@@ -149,6 +149,21 @@ def _register_service(hass: HomeAssistant) -> None:
             runtime["scheduler"].async_set_enabled(False)
             _LOGGER.info("Schedule stopped for %s", runtime["coordinator"].host)
 
+    async def stop_schedule_and_turn_off(call: ServiceCall) -> None:
+        entry_id = call.data.get("entry_id")
+        if entry_id:
+            runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+            runtimes = [runtime] if runtime else []
+        else:
+            runtimes = list(hass.data.get(DOMAIN, {}).values())
+        for runtime in runtimes:
+            scheduler = runtime["scheduler"]
+            await scheduler.async_stop_and_turn_off()
+            _LOGGER.info(
+                "Schedule stopped and all lights/switches turned off for %s",
+                runtime["coordinator"].host,
+            )
+
     async def start_schedule(call: ServiceCall) -> None:
         entry_id = call.data.get("entry_id")
         if entry_id:
@@ -164,6 +179,12 @@ def _register_service(hass: HomeAssistant) -> None:
         DOMAIN,
         "stop_schedule",
         stop_schedule,
+        schema=vol.Schema({vol.Optional("entry_id"): str}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "stop_schedule_and_turn_off",
+        stop_schedule_and_turn_off,
         schema=vol.Schema({vol.Optional("entry_id"): str}),
     )
     hass.services.async_register(

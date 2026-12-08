@@ -34,6 +34,8 @@ from .compiler import (
 from .const import (
     CONF_CUTOFF_TIME,
     CONF_ENABLED,
+    CONF_GOVEE_ENTITIES,
+    CONF_HUE_ENTITIES,
     CONF_LOOK_MODE,
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
@@ -47,6 +49,7 @@ from .const import (
     CONF_STATIC_COLORS_PAL,
     CONF_SWITCH_ENTITIES,
     CONF_SUNSET_OFFSET,
+    CONF_TWINKLY_ENTITIES,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
@@ -142,15 +145,15 @@ class HolidayLightScheduler:
         Used by the Start/Stop buttons, the "Scheduler enabled" switch and the
         start/stop services. Saves CONF_ENABLED in the options; the update
         listener skips the reload when only this option changed.
+
+        Stopping (enabled=False) only halts the timers and leaves every light
+        and switch exactly as-is so the current look stays on. To stop *and*
+        switch everything off, use async_stop_and_turn_off() instead.
         """
         if enabled:
             self.async_start()
         else:
             self.async_stop()
-            # Turning off: switches stay off until the user turns them back on
-            task = getattr(self.hass, "async_create_task", None)
-            if task:
-                task(self._set_switches(False))
         if bool(self.entry.options.get(CONF_ENABLED, True)) != enabled:
             self.hass.config_entries.async_update_entry(
                 self.entry, options={**self.entry.options, CONF_ENABLED: enabled}
@@ -298,8 +301,9 @@ class HolidayLightScheduler:
         options = self._options()
         now = dt_util.now()
         if self._past_cutoff():
-            # End of show: turn switches off before rescheduling sunset
-            self.hass.async_create_task(self._set_switches(False))
+            # End of show: turn off WLED / Hue / Twinkly / Govee lights, then
+            # the switch entities, before rescheduling sunset.
+            self.hass.async_create_task(self._async_turn_off_everything())
             self._schedule_sunset()
             return
         low = max(1, int(options[CONF_MIN_MINUTES]))
@@ -324,6 +328,72 @@ class HolidayLightScheduler:
                 )
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to %s switch %s: %s", service, entity_id, err)
+
+    async def _async_turn_off_everything(self) -> None:
+        """Turn off every light/switch the integration controls.
+
+        Right before the switch entities are turned off, all defined WLED
+        hosts (mirror + per-LED) and the Hue, Twinkly and Govee picked lights
+        are turned off. Switch entities are turned off last.
+        """
+        options = self._options()
+        session = async_get_clientsession(self.hass)
+
+        # 1) WLED hosts: mirror hosts + per-LED hosts.
+        hosts = normalise_hosts(
+            list(options.get(CONF_MIRROR_HOSTS, []))
+            + [
+                {"host": h["host"], "mode": "per_led"}
+                for h in options.get(CONF_PER_LED_HOSTS, [])
+            ]
+        )
+        for host_entry in hosts:
+            host = host_entry["host"]
+            try:
+                await session.post(
+                    f"http://{host}/json/state",
+                    json={"on": False},
+                    timeout=aiohttp.ClientTimeout(total=10),
+                )
+                _LOGGER.debug("Turned off WLED host %s", host)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Failed to turn off WLED host %s: %s", host, err)
+
+        # 2) Hue / Twinkly / Govee picked lights.
+        for conf_key in (
+            CONF_HUE_ENTITIES,
+            CONF_TWINKLY_ENTITIES,
+            CONF_GOVEE_ENTITIES,
+        ):
+            entities = options.get(conf_key, [])
+            if not entities:
+                continue
+            try:
+                await self.hass.services.async_call(
+                    "light",
+                    "turn_off",
+                    {"entity_id": entities},
+                    blocking=True,
+                )
+                _LOGGER.debug(
+                    "Turned off %s: %s", conf_key, ", ".join(entities)
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Failed to turn off %s: %s", conf_key, err)
+
+        # 3) Switch entities (turned off last, after the bridges).
+        await self._set_switches(False)
+
+    async def async_stop_and_turn_off(self) -> None:
+        """Stop the schedule and turn off all controlled lights and switches.
+
+        Stops the timers, then turns off every WLED host, the Hue/Twinkly/
+        Govee picked lights, and the switch entities. Use this for the
+        "stop schedule and turn off" button; plain async_set_enabled(False)
+        stops the schedule but leaves everything on.
+        """
+        self.async_stop()
+        await self._async_turn_off_everything()
 
     def _cancel_morning_timer(self) -> None:
         unsub = getattr(self, "_morning_unsub", None)

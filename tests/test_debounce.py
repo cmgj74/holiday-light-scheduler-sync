@@ -1061,7 +1061,12 @@ class PastCutoffTests(unittest.TestCase):
 
 
 class StopReloadSwitchTests(unittest.TestCase):
-    """Stop/reload must not turn switches off; only explicit Stop does."""
+    """Stop/reload must not turn switches off; only explicit Stop does.
+
+    async_set_enabled(False) stops the schedule but leaves every light and
+    switch exactly as-is. To stop *and* switch everything off, use
+    async_stop_and_turn_off() instead.
+    """
 
     def setUp(self):
         self.sched = scheduler.HolidayLightScheduler.__new__(
@@ -1073,6 +1078,7 @@ class StopReloadSwitchTests(unittest.TestCase):
             scheduler.CONF_CUTOFF_TIME: "23:59",
             scheduler.CONF_MIN_MINUTES: 5,
             scheduler.CONF_MAX_MINUTES: 10,
+            scheduler.CONF_SWITCH_ENTITIES: ["switch.porch"],
         }
         self.switch_calls = []
 
@@ -1104,10 +1110,11 @@ class StopReloadSwitchTests(unittest.TestCase):
         self.assertEqual(self.switch_calls, [])
         self.assertFalse(self.sched._enabled)
 
-    def test_async_set_enabled_false_turns_switches_off(self):
-        # Explicitly turning the schedule off switches them off.
+    def test_async_set_enabled_false_leaves_switches_on(self):
+        # Stopping the schedule leaves everything on — only
+        # async_stop_and_turn_off() switches things off.
         self.sched.async_set_enabled(False)
-        self.assertEqual(self.switch_calls, [False])
+        self.assertEqual(self.switch_calls, [])
         self.assertFalse(self.sched._enabled)
         self.assertEqual(self.updates[-1][scheduler.CONF_ENABLED], False)
 
@@ -1115,6 +1122,39 @@ class StopReloadSwitchTests(unittest.TestCase):
         self.sched.async_set_enabled(True)
         self.assertEqual(self.switch_calls, [])
         self.assertTrue(self.sched._enabled)
+
+    def test_async_stop_and_turn_off_turns_switches_off(self):
+        # async_stop_and_turn_off stops the schedule and turns switches off.
+        light_calls = []
+
+        async def fake_light_call(domain, service, data, blocking=True):
+            light_calls.append((domain, service, data))
+
+        self.sched.hass.services = types.SimpleNamespace(
+            async_call=fake_light_call
+        )
+
+        posted = []
+
+        class FakeResp:
+            status = 200
+
+        class FakeSession:
+            async def post(self, url, json=None, timeout=None):
+                posted.append((url, json))
+                return FakeResp()
+
+        with unittest.mock.patch(
+            "scheduler.async_get_clientsession", return_value=FakeSession()
+        ):
+            asyncio.run(self.sched.async_stop_and_turn_off())
+
+        self.assertFalse(self.sched._enabled)
+        self.assertEqual(self.switch_calls, [False])
+        # No WLED hosts or Hue/Twinkly/Govee entities configured, so only
+        # the switch entity is turned off.
+        self.assertEqual(posted, [])
+        self.assertEqual(light_calls, [])
 
 
 class MorningWindowApplyTests(unittest.TestCase):
