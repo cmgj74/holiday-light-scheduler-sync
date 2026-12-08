@@ -294,16 +294,22 @@ class HolidayLightScheduler:
         await self._apply()
         self._schedule_next()
 
-    def _schedule_next(self) -> None:
+    def _schedule_next(self, *, end_of_show: bool = True) -> None:
         self._cancel_look_timer()
         if not self._enabled:
             return
         options = self._options()
         now = dt_util.now()
-        if self._past_cutoff():
+        if self._past_cutoff() and end_of_show:
             # End of show: turn off WLED / Hue / Twinkly / Govee lights, then
             # the switch entities, before rescheduling sunset.
             self.hass.async_create_task(self._async_turn_off_everything())
+            self._schedule_sunset()
+            return
+        if self._past_cutoff():
+            # Manual apply past cutoff: reschedule sunset without turning
+            # everything off, so a manually applied look isn't immediately
+            # extinguished.
             self._schedule_sunset()
             return
         low = max(1, int(options[CONF_MIN_MINUTES]))
@@ -510,7 +516,9 @@ class HolidayLightScheduler:
 
     async def async_apply_now(self) -> dict[str, Any]:
         result = await self._apply(force=True)
-        self._schedule_next()
+        # A manual apply must not trigger the end-of-show turn-off; just
+        # reschedule the next sunset so the automatic chain resumes.
+        self._schedule_next(end_of_show=False)
         return result
 
     async def _apply(self, force: bool = False, morning_window: bool = False) -> dict[str, Any]:
