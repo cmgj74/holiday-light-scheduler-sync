@@ -343,7 +343,7 @@ class HolidayLightScheduler:
         #    per-LED hosts.
         main_host = str(getattr(self.coordinator, "host", "") or "").strip().rstrip("/")
         hosts = normalise_hosts(
-            [main_host] if main_host else []
+            ([main_host] if main_host else [])
             + list(options.get(CONF_MIRROR_HOSTS, []))
             + [
                 {"host": h["host"], "mode": "per_led"}

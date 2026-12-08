@@ -376,9 +376,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         ]
         if wled_schema is not None:
             fields[vol.Optional(CONF_MIRROR_HOSTS, default=current_mirror)] = wled_schema
-            conditional_keys.add(CONF_MIRROR_HOSTS)
             fields[vol.Optional(CONF_PER_LED_HOSTS, default=current_per_led)] = wled_schema
-            conditional_keys.add(CONF_PER_LED_HOSTS)
         
         effects = await self.hass.async_add_executor_job(available_scenes, self.hass, govee_choices)
         scene_schema = cv.multi_select(effects) if effects else None
