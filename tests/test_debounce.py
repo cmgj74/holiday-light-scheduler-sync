@@ -993,5 +993,181 @@ class StopScheduleTests(unittest.TestCase):
         self.assertEqual(self.updates, [])
 
 
+class PastCutoffTests(unittest.TestCase):
+    """_past_cutoff() must handle same-day and post-midnight cutoffs."""
+
+    def _make(self, now_hm, cutoff_hm, sunset_hm=(16, 45), offset=0):
+        sched = scheduler.HolidayLightScheduler.__new__(scheduler.HolidayLightScheduler)
+        sched.hass = object()
+        opts = {
+            scheduler.CONF_CUTOFF_TIME: f"{cutoff_hm[0]:02d}:{cutoff_hm[1]:02d}",
+            scheduler.CONF_SUNSET_OFFSET: offset,
+        }
+        sched._options = lambda: opts
+        day = datetime(2026, 12, 6)
+        fake_now = day.replace(hour=now_hm[0], minute=now_hm[1])
+        sunset = day.replace(hour=sunset_hm[0], minute=sunset_hm[1])
+        fake_dt = types.SimpleNamespace(now=lambda: fake_now, as_local=lambda d: d)
+        self._patches = [
+            unittest.mock.patch.object(scheduler, "dt_util", fake_dt),
+            unittest.mock.patch.object(
+                scheduler, "get_astral_event_date",
+                lambda hass, event, date: sunset,
+            ),
+        ]
+        for p in self._patches:
+            p.start()
+        return sched
+
+    def tearDown(self):
+        for p in getattr(self, "_patches", []):
+            p.stop()
+
+    def test_same_day_cutoff_before_is_false(self):
+        sched = self._make((22, 0), (23, 0))
+        self.assertFalse(sched._past_cutoff())
+
+    def test_same_day_cutoff_at_is_true(self):
+        sched = self._make((23, 0), (23, 0))
+        self.assertTrue(sched._past_cutoff())
+
+    def test_same_day_cutoff_after_is_true(self):
+        sched = self._make((23, 30), (23, 0))
+        self.assertTrue(sched._past_cutoff())
+
+    def test_post_midnight_evening_before_cutoff_is_false(self):
+        # cutoff 01:00, window runs sunset(16:45) -> 01:00 next day.
+        # 23:00 is inside the window, not past cutoff.
+        sched = self._make((23, 0), (1, 0))
+        self.assertFalse(sched._past_cutoff())
+
+    def test_post_midnight_before_cutoff_is_false(self):
+        sched = self._make((0, 30), (1, 0))
+        self.assertFalse(sched._past_cutoff())
+
+    def test_post_midnight_at_cutoff_is_true(self):
+        sched = self._make((1, 0), (1, 0))
+        self.assertTrue(sched._past_cutoff())
+
+    def test_post_midnight_midday_is_true(self):
+        # Past cutoff (01:00) and before next start (16:45).
+        sched = self._make((12, 0), (1, 0))
+        self.assertTrue(sched._past_cutoff())
+
+    def test_post_midnight_after_next_start_is_false(self):
+        # New window started at 16:45, so 17:00 is not past cutoff.
+        sched = self._make((17, 0), (1, 0))
+        self.assertFalse(sched._past_cutoff())
+
+
+class StopReloadSwitchTests(unittest.TestCase):
+    """Stop/reload must not turn switches off; only explicit Stop does."""
+
+    def setUp(self):
+        self.sched = scheduler.HolidayLightScheduler.__new__(
+            scheduler.HolidayLightScheduler
+        )
+        self.sched.entry = types.SimpleNamespace(options={})
+        self.sched._enabled = True
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_TIME: "23:59",
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+        }
+        self.switch_calls = []
+
+        async def fake_set_switches(on):
+            self.switch_calls.append(on)
+
+        self.sched._set_switches = fake_set_switches
+        self.updates = []
+
+        def update_entry(entry, options):
+            self.updates.append(options)
+            entry.options = options
+            return True
+
+        self.sched.hass = types.SimpleNamespace(
+            config_entries=types.SimpleNamespace(async_update_entry=update_entry)
+        )
+
+        def async_create_task(coro):
+            asyncio.run(coro)
+
+        self.sched.hass.async_create_task = async_create_task
+        self.sched._unsub = None
+        self.sched._per_led_poll_unsub = None
+
+    def test_async_stop_does_not_turn_switches_off(self):
+        # async_stop is used on unload/reload — switches must stay as-is.
+        self.sched.async_stop()
+        self.assertEqual(self.switch_calls, [])
+        self.assertFalse(self.sched._enabled)
+
+    def test_async_set_enabled_false_turns_switches_off(self):
+        # Explicitly turning the schedule off switches them off.
+        self.sched.async_set_enabled(False)
+        self.assertEqual(self.switch_calls, [False])
+        self.assertFalse(self.sched._enabled)
+        self.assertEqual(self.updates[-1][scheduler.CONF_ENABLED], False)
+
+    def test_async_set_enabled_true_does_not_turn_switches_off(self):
+        self.sched.async_set_enabled(True)
+        self.assertEqual(self.switch_calls, [])
+        self.assertTrue(self.sched._enabled)
+
+
+class MorningWindowApplyTests(unittest.TestCase):
+    """_apply(morning_window=True) must bypass the cutoff check."""
+
+    def setUp(self):
+        self.sched = scheduler.HolidayLightScheduler.__new__(
+            scheduler.HolidayLightScheduler
+        )
+        self.sched.entry = types.SimpleNamespace(options={})
+        self.sched._enabled = True
+        self.sched.last_result = None
+        self.sched._apply_lock = asyncio.Lock()
+        self.sched._last_apply_time = None
+        self.switch_on = False
+
+        async def fake_set_switches(on):
+            self.switch_on = on
+
+        self.sched._set_switches = fake_set_switches
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_TIME: "01:00",
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+        }
+        self.sched.hass = object()
+
+    async def test_apply_past_cutoff_is_skipped(self):
+        # Noon with a 01:00 cutoff -> past cutoff -> skipped.
+        fake_now = datetime(2026, 12, 6, 12, 0)
+        fake_dt = types.SimpleNamespace(now=lambda: fake_now, as_local=lambda d: d)
+        with unittest.mock.patch.object(scheduler, "dt_util", fake_dt), \
+                unittest.mock.patch.object(
+                    scheduler, "get_astral_event_date",
+                    lambda hass, event, date: datetime(2026, 12, 6, 16, 45),
+                ):
+            result = await self.sched._apply()
+        self.assertEqual(result, {"skipped": "cutoff"})
+        self.assertFalse(self.switch_on)
+
+    async def test_apply_morning_window_bypasses_cutoff(self):
+        # Noon with a 01:00 cutoff, but morning_window=True -> not skipped.
+        fake_now = datetime(2026, 12, 6, 12, 0)
+        fake_dt = types.SimpleNamespace(now=lambda: fake_now, as_local=lambda d: d)
+        with unittest.mock.patch.object(scheduler, "dt_util", fake_dt), \
+                unittest.mock.patch.object(
+                    scheduler, "get_astral_event_date",
+                    lambda hass, event, date: datetime(2026, 12, 6, 16, 45),
+                ):
+            result = await self.sched._apply(morning_window=True)
+        self.assertNotEqual(result, {"skipped": "cutoff"})
+        self.assertTrue(self.switch_on)
+
+
 if __name__ == "__main__":
     unittest.main()

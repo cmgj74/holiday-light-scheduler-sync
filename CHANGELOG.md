@@ -1,5 +1,11 @@
 # Changelog
 ||
+## 0.4.1||
+- Fix: `_past_cutoff()` now handles cutoffs after midnight (e.g. 01:00) — previously `now.time() >= cutoff` skipped every look from cutoff onward, including evening looks at 23:00+ and morning looks when cutoff < morning start. `_schedule_next()` and `_apply()` use `_past_cutoff()` instead of raw time comparison.
+- Fix: `_apply(..., morning_window=True)` now bypasses the cutoff check, so morning scheduled looks run even when the clock time is past the cutoff.
+- Fix: per-LED recovery poll now runs during the morning window too (`_morning_window_active()` added; `_poll_per_led_reachability()` checks both `_in_show_window()` and `_morning_window_active()`), so a power cut during the morning triggers repost before the next apply.
+- Fix: `_set_switches(False)` moved from `async_stop()` to `async_set_enabled(False)`. Stop/Unload/reload no longer turn switches off mid-show; switches stay as-is until the next apply. Turning the schedule off still switches them off.
+- Fix: orphaned `cutoff_hour`/`cutoff_minute` number entities — HA removes entities the platform no longer provides on reload; any automation/dashboard referencing them should be updated to `switch_entities` / `cutoff_time`.
 ## 0.4.0||
 - Add: new `switch_entities` option (multi-select over `switch.*` entities). Switches turn on at the start of every scheduled look (evening and morning windows) and off at cutoff, sunrise, and Stop/Unload, via `homeassistant.turn_on`/`turn_off` with per-entity warning on failure.
 - Add: new independent morning window. `morning_enabled` (bool) + `morning_minutes_before_sunrise` (int, default 30) schedules a window starting at sunrise minus the offset, running interval looks until sunrise, then switching off and rescheduling for tomorrow.

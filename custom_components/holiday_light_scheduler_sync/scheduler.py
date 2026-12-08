@@ -103,17 +103,18 @@ class HolidayLightScheduler:
             self._schedule_morning()
 
     def async_stop(self) -> None:
-        """Stop timers for this run (also used on unload; doesn't persist)."""
+        """Stop timers for this run (also used on unload; doesn't persist).
+
+        Does NOT turn switches off — that belongs in async_set_enabled(False)
+        so a reload (stop+start) triggered by an option change leaves the
+        switches as-is until the next apply.
+        """
         self._enabled = False
         self._cancel_look_timer()
         self._cancel_morning_timer()
         if self._per_led_poll_unsub:
             self._per_led_poll_unsub()
             self._per_led_poll_unsub = None
-        # Turn switches off when stopped
-        task = getattr(self.hass, "async_create_task", None)
-        if task:
-            task(self._set_switches(False))
 
     def async_set_enabled(self, enabled: bool) -> None:
         """Start or stop the schedule and remember it across restarts.
@@ -126,6 +127,10 @@ class HolidayLightScheduler:
             self.async_start()
         else:
             self.async_stop()
+            # Turning off: switches stay off until the user turns them back on
+            task = getattr(self.hass, "async_create_task", None)
+            if task:
+                task(self._set_switches(False))
         if bool(self.entry.options.get(CONF_ENABLED, True)) != enabled:
             self.hass.config_entries.async_update_entry(
                 self.entry, options={**self.entry.options, CONF_ENABLED: enabled}
@@ -176,18 +181,38 @@ class HolidayLightScheduler:
         return self._enabled
 
     def _past_cutoff(self) -> bool:
+        """True if today's show window has ended (past cutoff).
+
+        Handles a cutoff after midnight (e.g. 01:00): the window then runs from
+        the start time through midnight and on until the cutoff. We're past
+        cutoff only when now falls between the cutoff and the next start time.
+        """
         options = self._options()
         cutoff_str = options[CONF_CUTOFF_TIME]
         cutoff = datetime.strptime(cutoff_str, "%H:%M").time() if isinstance(cutoff_str, str) else cutoff_str
-        return dt_util.now().time() >= cutoff
+        now = dt_util.now()
+        start = self._start_time(now.date())
+        if start is None:
+            return now.time() >= cutoff
+        start_time = dt_util.as_local(start).time()
+        if cutoff > start_time:
+            # Same-day window: start -> cutoff
+            return now.time() >= cutoff
+        # Post-midnight cutoff: window runs start -> midnight -> cutoff.
+        # Past cutoff when now is between cutoff and next start.
+        return cutoff <= now.time() < start_time
 
     def _start_time(self, day) -> datetime | None:
         """Start of the show on ``day``: sunset plus the configured offset.
 
         A negative offset starts before sunset (e.g. -20 = 20 minutes early).
-        Returns None when Home Assistant has no sunset for that day.
+        Returns None when Home Assistant has no sunset for that day, or when
+        ``hass`` isn't available yet (e.g. in unit tests).
         """
-        sunset = get_astral_event_date(self.hass, "sunset", day)
+        hass = getattr(self, "hass", None)
+        if hass is None:
+            return None
+        sunset = get_astral_event_date(hass, "sunset", day)
         if sunset is None:
             return None
         offset = int(self._options().get(CONF_SUNSET_OFFSET, 0) or 0)
@@ -251,10 +276,8 @@ class HolidayLightScheduler:
         if not self._enabled:
             return
         options = self._options()
-        cutoff_str = options[CONF_CUTOFF_TIME]
-        cutoff = datetime.strptime(cutoff_str, "%H:%M").time() if isinstance(cutoff_str, str) else cutoff_str
         now = dt_util.now()
-        if now.time() >= cutoff:
+        if self._past_cutoff():
             # End of show: turn switches off before rescheduling sunset
             self.hass.async_create_task(self._set_switches(False))
             self._schedule_sunset()
@@ -376,6 +399,22 @@ class HolidayLightScheduler:
         self._cancel_morning_timer()
         self._schedule_morning()  # reschedule for tomorrow
 
+    def _morning_window_active(self) -> bool:
+        """True if we're currently inside the morning window (sunrise - offset -> sunrise)."""
+        options = self._options()
+        if not options.get(CONF_MORNING_ENABLED):
+            return False
+        now = dt_util.now()
+        today = now.date()
+        sunrise = get_astral_event_date(self.hass, "sunrise", today)
+        if sunrise is None:
+            return False
+        offset = int(options.get(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 30) or 30)
+        start = sunrise - timedelta(minutes=offset)
+        sunrise_local = dt_util.as_local(sunrise)
+        start_local = dt_util.as_local(start)
+        return start_local <= now < sunrise_local
+
     async def async_apply_now(self) -> dict[str, Any]:
         result = await self._apply(force=True)
         self._schedule_next()
@@ -386,7 +425,7 @@ class HolidayLightScheduler:
             # A timer that fired after Stop (or one scheduled before it).
             _LOGGER.debug("Schedule stopped; skipping scheduled look")
             return self.last_result or {"skipped": "stopped"}
-        if not force and self._past_cutoff():
+        if not force and not morning_window and self._past_cutoff():
             _LOGGER.info("Cutoff reached; skipping scheduled look so WLED can stay off")
             return self.last_result or {"skipped": "cutoff"}
         # Turn switches on at the very start of every apply (before painting lights)
@@ -810,10 +849,10 @@ class HolidayLightScheduler:
                     and uptime < prev_uptime
                 ) or (prev_uptime is None and host in self._unreachable_per_led_hosts)
                 if came_back and host in self._last_per_led_payload:
-                    if not self._in_show_window():
-                        # Outside sunset-to-cutoff: don't turn the lights on.
-                        # Record the restart as handled; the sunset apply
-                        # sends fresh colors anyway.
+                    if not self._in_show_window() and not self._morning_window_active():
+                        # Outside both the show window and the morning window:
+                        # don't turn the lights on. Record the restart as
+                        # handled; the sunset/morning apply sends fresh colors.
                         _LOGGER.debug(
                             "Per-LED host %s restarted outside the show window; not reposting",
                             host,
