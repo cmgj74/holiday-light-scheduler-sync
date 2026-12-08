@@ -90,6 +90,7 @@ _COLOR_NAMES: dict[str, list[int]] = {
     "pink": [255, 192, 203],
     "gold": [255, 215, 0],
     "silver": [192, 192, 192],
+    "lime": [0, 255, 0],
     "teal": [0, 128, 128],
     "navy": [0, 0, 128],
     "maroon": [128, 0, 0],

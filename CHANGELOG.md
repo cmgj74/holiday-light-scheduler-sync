@@ -1,5 +1,8 @@
 # Changelog
 ||
+## 0.3.68||
+- Restored `lime` in `COLOR_NAMES` (`[0, 255, 0]`): the Easter (`pink`, `yellow`, `purple`, `lime`) and St. Patrick's (`green`, `lime`) default palettes reference `lime`, but it was missing from the compiler's color table, so it fell back to white. `lime` resolves to the same RGB as `green`; the dedup in `plan_variegated_colors` already collapses same-RGB names into one unique color, so the palette pool isn't enlarged.
+||
 ## 0.3.67||
 - Removed duplicate RGB color names from `COLOR_NAMES` (`lime`→green, `aqua`→cyan, `fuchsia`→magenta): each name resolved to an identical RGB, so checking both members of a pair collapsed the palette pool and caused colors to repeat sooner than expected. The multi-select dropdown now offers each unique color exactly once.
 ||

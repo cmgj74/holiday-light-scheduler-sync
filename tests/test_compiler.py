@@ -520,5 +520,28 @@ class GroupedHolidayTests(unittest.TestCase):
         active = w.active_holiday(date(2026, 12, 25), holidays, settings)
         self.assertIsNone(active)
 
+
+class DefaultPaletteColorResolutionTests(unittest.TestCase):
+    """Every default palette name must resolve in _COLOR_NAMES (no white fallback)."""
+
+    def setUp(self):
+        const = _load_module(
+            "hls_const",
+            ROOT / "custom_components" / "holiday_light_scheduler_sync" / "const.py",
+        )
+        self.defaults = const.DEFAULT_OPTIONS[const.CONF_STATIC_COLORS_PAL]
+
+    def test_every_default_palette_name_resolves(self):
+        unresolved = []
+        for season, names in self.defaults.items():
+            for name in names:
+                if name.lower() not in w._COLOR_NAMES:
+                    unresolved.append((season, name))
+        self.assertEqual(
+            unresolved,
+            [],
+            f"default palette names missing from _COLOR_NAMES: {unresolved}",
+        )
+
 if __name__ == "__main__":
     unittest.main()
