@@ -49,7 +49,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         migrated = {**entry.options}
         hour = int(migrated.pop(CONF_CUTOFF_HOUR, 23))
         minute = int(migrated.pop(CONF_CUTOFF_MINUTE, 0))
-        migrated[CONF_CUTOFF_TIME] = f"{hour:02d}:{minute:02d}"
+        migrated[CONF_CUTOFF_TIME] = f"{hour:02d}:{minute:02d}:00"
         hass.config_entries.async_update_entry(entry, options=migrated)
 
     scheduler = HolidayLightScheduler(hass, entry, coordinator)

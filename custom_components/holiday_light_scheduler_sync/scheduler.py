@@ -59,6 +59,21 @@ _APPLY_DEBOUNCE_SECONDS = 2.0
 _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
 
 
+def _parse_cutoff_time(value: Any) -> time:
+    """Parse a cutoff time accepting "HH:MM" or "HH:MM:SS" strings or a time object.
+
+    HA's TimeSelector serializes as "HH:MM:SS"; legacy config entries may store
+    "HH:MM". Accept both plus a datetime.time object (defensive).
+    """
+    if isinstance(value, time):
+        return value
+    parts = str(value).split(":")
+    hours = int(parts[0])
+    minutes = int(parts[1]) if len(parts) > 1 else 0
+    seconds = int(parts[2]) if len(parts) > 2 else 0
+    return time(hours, minutes, seconds)
+
+
 class HolidayLightScheduler:
     """Apply looks at sunset and on a random interval until cutoff."""
 
@@ -189,7 +204,7 @@ class HolidayLightScheduler:
         """
         options = self._options()
         cutoff_str = options[CONF_CUTOFF_TIME]
-        cutoff = datetime.strptime(cutoff_str, "%H:%M").time() if isinstance(cutoff_str, str) else cutoff_str
+        cutoff = _parse_cutoff_time(cutoff_str)
         now = dt_util.now()
         start = self._start_time(now.date())
         if start is None:
@@ -226,7 +241,7 @@ class HolidayLightScheduler:
         """
         options = self._options()
         cutoff_str = options[CONF_CUTOFF_TIME]
-        cutoff = datetime.strptime(cutoff_str, "%H:%M").time() if isinstance(cutoff_str, str) else cutoff_str
+        cutoff = _parse_cutoff_time(cutoff_str)
         now = dt_util.now()
         start = self._start_time(now.date())
         if start is None:

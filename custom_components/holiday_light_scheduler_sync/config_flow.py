@@ -13,6 +13,7 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 _LOGGER = logging.getLogger(__name__)
@@ -259,11 +260,9 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 if colors:
                     palettes[season] = colors
             user_input[CONF_STATIC_COLORS_PAL] = palettes
-            # cv.time returns a datetime.time object; store as HH:MM string
-            # so it survives JSON serialization in config entry options.
+            # TimeSelector returns an HH:MM:SS string already, ready for JSON
+            # storage in config entry options. No conversion needed.
             cutoff = user_input.get(CONF_CUTOFF_TIME)
-            if isinstance(cutoff, time):
-                user_input[CONF_CUTOFF_TIME] = cutoff.strftime("%H:%M")
             return self.async_create_entry(title="", data=user_input)
 
         number = lambda key, lo, hi: vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
@@ -313,9 +312,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
             vol.Required(CONF_MAX_MINUTES, default=current[CONF_MAX_MINUTES]): number(CONF_MAX_MINUTES, 1, 240),
             vol.Required(CONF_SUNSET_OFFSET, default=current[CONF_SUNSET_OFFSET]): number(CONF_SUNSET_OFFSET, -120, 120),
-            vol.Required(CONF_CUTOFF_TIME, default=current[CONF_CUTOFF_TIME]): vol.All(
-                cv.time, lambda t: t.strftime("%H:%M")
-            ),
+            vol.Required(CONF_CUTOFF_TIME, default=current[CONF_CUTOFF_TIME]): selector.TimeSelector(),
             vol.Required(CONF_MORNING_ENABLED, default=current[CONF_MORNING_ENABLED]): bool,
             vol.Optional(CONF_MORNING_MINUTES_BEFORE_SUNRISE, default=current[CONF_MORNING_MINUTES_BEFORE_SUNRISE]): number(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 1, 180),
             vol.Required(
