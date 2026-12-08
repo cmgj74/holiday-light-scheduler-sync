@@ -339,9 +339,12 @@ class HolidayLightScheduler:
         options = self._options()
         session = async_get_clientsession(self.hass)
 
-        # 1) WLED hosts: mirror hosts + per-LED hosts.
+        # 1) WLED hosts: the main host from settings + mirror hosts +
+        #    per-LED hosts.
+        main_host = str(getattr(self.coordinator, "host", "") or "").strip().rstrip("/")
         hosts = normalise_hosts(
-            list(options.get(CONF_MIRROR_HOSTS, []))
+            [main_host] if main_host else []
+            + list(options.get(CONF_MIRROR_HOSTS, []))
             + [
                 {"host": h["host"], "mode": "per_led"}
                 for h in options.get(CONF_PER_LED_HOSTS, [])

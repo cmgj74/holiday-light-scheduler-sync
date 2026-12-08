@@ -1103,6 +1103,7 @@ class StopReloadSwitchTests(unittest.TestCase):
         self.sched.hass.async_create_task = async_create_task
         self.sched._unsub = None
         self.sched._per_led_poll_unsub = None
+        self.sched.coordinator = types.SimpleNamespace(host="192.168.1.99")
 
     def test_async_stop_does_not_turn_switches_off(self):
         # async_stop is used on unload/reload — switches must stay as-is.
@@ -1151,9 +1152,12 @@ class StopReloadSwitchTests(unittest.TestCase):
 
         self.assertFalse(self.sched._enabled)
         self.assertEqual(self.switch_calls, [False])
-        # No WLED hosts or Hue/Twinkly/Govee entities configured, so only
-        # the switch entity is turned off.
-        self.assertEqual(posted, [])
+        # No mirror/per-LED hosts configured, but the main host from
+        # settings IS turned off: http://192.168.1.99/json/state {"on": False}.
+        self.assertEqual(
+            posted,
+            [("http://192.168.1.99/json/state", {"on": False})],
+        )
         self.assertEqual(light_calls, [])
 
 
