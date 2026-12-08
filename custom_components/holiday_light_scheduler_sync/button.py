@@ -22,6 +22,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         HolidayLightApplyButton(coordinator, scheduler, entry.entry_id),
         HolidayLightDryRunButton(coordinator, scheduler, entry.entry_id),
         HolidayLightStopScheduleButton(coordinator, scheduler, entry.entry_id),
+        HolidayLightStopScheduleAndTurnOffButton(coordinator, scheduler, entry.entry_id),
         HolidayLightStartScheduleButton(coordinator, scheduler, entry.entry_id),
     ])
 
@@ -106,6 +107,20 @@ class HolidayLightStopScheduleButton(CoordinatorEntity[HolidayLightCoordinator],
 
     async def async_press(self) -> None:
         self._scheduler.async_set_enabled(False)
+
+
+class HolidayLightStopScheduleAndTurnOffButton(CoordinatorEntity[HolidayLightCoordinator], ButtonEntity):
+    """Stop the automatic schedule and turn off all lights and switches."""
+
+    _attr_name = "Stop schedule and turn off"
+
+    def __init__(self, coordinator, scheduler, entry_id) -> None:
+        super().__init__(coordinator)
+        self._scheduler = scheduler
+        self._attr_unique_id = f"{entry_id}_stop_schedule_and_turn_off"
+
+    async def async_press(self) -> None:
+        await self._scheduler.async_stop_and_turn_off()
 
 
 class HolidayLightStartScheduleButton(CoordinatorEntity[HolidayLightCoordinator], ButtonEntity):
