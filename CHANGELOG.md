@@ -3,6 +3,9 @@
 ## 0.4.10||
 - Fix: WLED turn-off POSTs now run in parallel via `asyncio.gather`, so an unreachable host (e.g. .217 with its switch off) no longer delays turning off the others.
 - Fix: turn-off WLED POSTs now check response codes via `raise_for_status()`, so a non-2xx reply surfaces as a warning instead of being silently ignored.
+- Add: mix sub-modes now rotate through a shuffle bag (`season_palette`, `static`, `variegated`, `off`) — every sub-mode is used once per cycle without repeating until all have been used, persisted across applies via `mix_bag` in options data.
+- Add: `_rotate_mix_bag()` static method on `HolidayLightScheduler` for unit-testable bag rotation/refill/shuffle.
+- Add: stdlib `unittest` tests for `plan_season_palette()` (9 tests) and the mix shuffle bag (5 tests), runnable without Home Assistant.
 - Test: `test_async_stop_and_turn_off_turns_switches_off` now gives its `FakeResp` a `raise_for_status()` method to match production behavior.
 
 ## 0.4.9||

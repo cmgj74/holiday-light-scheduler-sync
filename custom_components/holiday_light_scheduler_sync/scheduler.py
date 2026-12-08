@@ -23,6 +23,7 @@ from .compiler import (
     holidays_from_library,
     load_palette_stops,
     plan_look,
+    plan_season_palette,
     plan_static_colors,
     plan_variegated_colors,
     resolve_color,
@@ -60,6 +61,10 @@ _LOGGER = logging.getLogger(__name__)
 
 _APPLY_DEBOUNCE_SECONDS = 2.0
 _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
+
+# Mix mode rotates through these sub-modes, one per apply cycle, without
+# repeating until all have been used. "off" darkens the strip.
+MIX_SUB_MODES = ["season_palette", "static", "variegated", "off"]
 
 
 def _parse_cutoff_time(value: Any, default: time = time(23, 0)) -> time:
@@ -109,6 +114,9 @@ class HolidayLightScheduler:
         self._per_led_poll_unsub: CALLBACK_TYPE | None = None
         self._per_led_host_uptime: dict[str, float | None] = {}
         self._morning_unsub: CALLBACK_TYPE | None = None
+        # Mix mode shuffle bag: rotated sub-modes, persisted across applies so
+        # the mix doesn't repeat a sub-mode until all have been used.
+        self._mix_bag: list[str] = []
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -177,6 +185,9 @@ class HolidayLightScheduler:
             self._last_per_led_payload[host] = payload
         for host, prepare in prepares.items():
             self._last_per_led_prepare[host] = prepare
+        bag = data.get("mix_bag", [])
+        if isinstance(bag, list):
+            self._mix_bag = [str(b) for b in bag if b in MIX_SUB_MODES]
 
     def _cancel_look_timer(self) -> None:
         """Cancel the pending look timer. Every reschedule goes through here,
@@ -530,6 +541,18 @@ class HolidayLightScheduler:
         self._schedule_next(end_of_show=False)
         return result
 
+    @staticmethod
+    def _rotate_mix_bag(bag: list[str], rng: random.Random) -> str:
+        """Pop the next sub-mode from the mix shuffle bag.
+
+        Refills and shuffles the bag when empty so every sub-mode is used once
+        per cycle without repeating until all have been used.
+        """
+        if not bag:
+            bag.extend(MIX_SUB_MODES)
+            rng.shuffle(bag)
+        return bag.pop(0)
+
     async def _apply(self, force: bool = False, morning_window: bool = False) -> dict[str, Any]:
         if not force and not self._enabled:
             # A timer that fired after Stop (or one scheduled before it).
@@ -571,8 +594,59 @@ class HolidayLightScheduler:
                     options=options,
                 )
             elif look_mode == "mix":
-                result = rng.choice([
-                    plan_look(
+                # Shuffle-bag rotation: refill when empty, pop one sub-mode.
+                # A failed sub-mode falls through to the next in the bag so
+                # the mix never stalls; every sub-mode is used once per cycle.
+                palettes_opt = options.get(
+                    CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
+                )
+                sub_mode = None
+                result = None
+                while self._mix_bag and result is None:
+                    sub_mode = self._rotate_mix_bag(self._mix_bag, rng)
+                    try:
+                        if sub_mode == "season_palette":
+                            result = plan_season_palette(
+                                data.get("settings", {}),
+                                data.get("snapshot", {}),
+                                season,
+                                palettes_opt,
+                                options=options,
+                            )
+                        elif sub_mode == "static":
+                            result = plan_static_colors(
+                                data.get("settings", {}),
+                                data.get("snapshot", {}),
+                                season,
+                                palettes_opt,
+                                options=options,
+                            )
+                        elif sub_mode == "variegated":
+                            result = plan_variegated_colors(
+                                data.get("settings", {}),
+                                data.get("snapshot", {}),
+                                season,
+                                palettes_opt,
+                                options=options,
+                            )
+                        else:  # "off" — darken the strip
+                            result = {
+                                "mode": "mix",
+                                "sub_mode": "off",
+                                "season": season,
+                                "summary": "mix (off)",
+                                "payload": {"on": False},
+                                "payloads": [{"on": False}],
+                                "prepare": None,
+                                "colors": [],
+                                "snapshot": data.get("snapshot", {}),
+                            }
+                        result["sub_mode"] = sub_mode
+                    except Exception:
+                        result = None
+                if result is None:
+                    # All sub-modes failed this cycle; fall back to random.
+                    result = plan_look(
                         data.get("settings", {}),
                         data.get("library", {}),
                         data.get("snapshot", {}),
@@ -581,22 +655,16 @@ class HolidayLightScheduler:
                         data.get("fxdata", []),
                         options=options,
                         custom_palette_ids=data.get("custom_palette_ids", {}),
-                    ),
-                    plan_static_colors(
-                        data.get("settings", {}),
-                        data.get("snapshot", {}),
-                        season,
-                        options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
-                        options=options,
-                    ),
-                    plan_variegated_colors(
-                        data.get("settings", {}),
-                        data.get("snapshot", {}),
-                        season,
-                        options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
-                        options=options,
-                    ),
-                ])
+                    )
+                    result["sub_mode"] = "random"
+            elif look_mode == "season_palette":
+                result = plan_season_palette(
+                    data.get("settings", {}),
+                    data.get("snapshot", {}),
+                    season,
+                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                    options=options,
+                )
             elif look_mode == "variegated":
                 result = plan_variegated_colors(
                     data.get("settings", {}),
@@ -659,6 +727,14 @@ class HolidayLightScheduler:
             await asyncio.sleep(0.5)
             await self._mirror(data)
             _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
+            # Persist the mix shuffle bag so rotation survives HA restarts.
+            store = getattr(self, "_store", None)
+            if store is not None:
+                await store.async_save(
+                    {
+                        "mix_bag": list(self._mix_bag),
+                    }
+                )
             self._last_apply_time = dt_util.now()
             return result
 
