@@ -1,5 +1,21 @@
 # Changelog
 ||
+## 0.4.9||
+- Fix: `Apply look now` after the cutoff no longer turns everything off. `async_apply_now()` now calls `_schedule_next(end_of_show=False)` so it merely reschedules the next sunset; `_schedule_next()` gained an `end_of_show` flag (default `True`) so the scheduled chain still turns off at cutoff.
+
+## 0.4.8||
+- Fix: `Stop schedule and turn off` now reaches all WLED hosts, not just the main host — parenthesized the conditional expression in `_async_turn_off_everything()` so `mirror_hosts` and `per_led_hosts` are included in the POST target list.
+- Fix: `mirror_hosts` and `per_led_hosts` now reliably persist across options-flow saves (removed `conditional_keys.add()` skips).
+
+## 0.4.7||
+- `Stop schedule and turn off` also powers down the main WLED host.
+
+## 0.4.6||
+- Add: `Stop schedule and turn off` button — stops the schedule and POSTs `{"on": false}` to all WLED / Hue / Twinkly / Govee hosts plus switch entities.
+
+## 0.4.5||
+- `Stop schedule` now leaves lights on (stops the schedule only); added separate `Stop schedule and turn off` button to power everything down.
+
 ## 0.4.4||
 - Add tests for `_parse_cutoff_time()` (HH:MM, HH:MM:SS, time object, bad-value fallback) — previously untested.
 - `_parse_cutoff_time()` now falls back to a default (23:00) instead of raising on malformed input, so a bad `cutoff_time` can't break scheduling.
