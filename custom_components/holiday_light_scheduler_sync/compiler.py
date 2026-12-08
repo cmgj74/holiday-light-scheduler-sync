@@ -372,12 +372,19 @@ def load_palette_stops(library: dict | None) -> None:
             PALETTE_STOPS.setdefault(name, stops)
 
 
+FESTIVE_KINDS = {"red", "green", "white"}
+
+
 def color_kind(color: list[int]) -> str:
-    """Classify an RGB stop as red/green/white/blue/other."""
+    """Classify an RGB stop as red/green/white/blue/other.
+
+    Green requires a strong green channel well above red and blue, so olive
+    [128, 128, 0] (green == red) falls through to "other".
+    """
     r, g, b = color[:3]
     if r >= 160 and g <= 150 and b <= 120:
         return "red"
-    if g >= 80 and r <= 150 and b <= 130:
+    if g >= 110 and g > r * 1.5 and g > b * 1.3:
         return "green"
     if r >= 190 and g >= 190 and b >= 190:
         return "white"
@@ -386,14 +393,18 @@ def color_kind(color: list[int]) -> str:
     return "other"
 
 
+def festive_kinds(colors: list[list[int]]) -> set[str]:
+    """Return the festive kinds (red/green/white) present in a list of colors."""
+    return {color_kind(c) for c in colors} & FESTIVE_KINDS
+
+
 def has_festive_colors(name: str) -> bool:
-    """True when a look's palette is red/green-themed enough for festive filtering."""
-    kinds = {color_kind(c) for c in stops_for(name)}
-    return "red" in kinds and "green" in kinds
+    """True when a look's palette stops contain at least 2 distinct festive kinds."""
+    return len(festive_kinds(stops_for(name) or [])) >= 2
 
 
 def limit_festive_palettes(recipes: list[dict], holiday_id: str, enabled: bool) -> list[dict]:
-    """Keep Christmas palettes with red+green or red+white when enabled."""
+    """Keep Christmas palettes with at least 2 festive kinds when enabled."""
     if not enabled or holiday_id != "christmas":
         return recipes
     limited = []
@@ -404,12 +415,109 @@ def limit_festive_palettes(recipes: list[dict], holiday_id: str, enabled: bool) 
     return limited or recipes
 
 
+def _look_colors(look: dict) -> list[list[int]]:
+    """All RGB colors a look declares, inline (layers[].colors) or via palette name."""
+    colors: list[list[int]] = []
+    for layer in (look or {}).get("layers") or []:
+        colors.extend(layer.get("colors") or [])
+        pname = layer.get("palette")
+        if pname:
+            colors.extend(stops_for(pname) or [])
+    return colors
+
+
 def festive_only_looks(looks: list[dict], holiday_id: str, enabled: bool = True) -> list[dict]:
-    """Keep only red/green/white Christmas looks when the strict toggle is on."""
+    """Keep Christmas looks whose palette shows at least 2 festive kinds.
+
+    Qualifies by palette content (2+ of red/green/white). STRICT_FESTIVE_IDS
+    is kept as a fallback so known festive looks never drop out.
+    """
     if not enabled or holiday_id != "christmas":
         return looks
-    kept = [e for e in looks if e.get("id") in STRICT_FESTIVE_IDS]
+    kept = [
+        e
+        for e in looks
+        if e.get("id") in STRICT_FESTIVE_IDS
+        or len(festive_kinds(_look_colors(e))) >= 2
+    ]
     return kept or looks
+
+
+def ensure_festive_mix(
+    colors: list[list[int]],
+    pool: list[list[int]],
+    holiday_id: str,
+    options: dict | None = None,
+) -> list[list[int]]:
+    """Ensure Christmas output has at least 2 distinct festive kinds (red/green/white).
+
+    Only acts when holiday_id == "christmas" and the festive_mix toggle is on.
+    When fewer than 2 festive kinds are present, swaps non-festive positions for
+    the missing festive kinds, preferring pool colors that aren't already on the
+    strip (so no repeats are introduced while colors stay distinct), while
+    keeping the no-touching rule so neighbors never match. If the pool has
+    fewer than 2 festive kinds, falls back to red, then green or white. A single
+    slot gets a festive color. Repeats are only unavoidable when the pool is
+    too small to offer a distinct festive color.
+    """
+    options = options or {}
+    if not bool(options.get("festive_mix", True)) or holiday_id != "christmas":
+        return colors
+    if not colors:
+        return colors
+
+    colors = list(colors)
+    present = festive_kinds(colors)
+    if len(present) >= 2:
+        return colors
+
+    pool_festive = [c for c in pool if color_kind(c) in FESTIVE_KINDS]
+    if len({color_kind(c) for c in pool_festive}) < 2:
+        pool_festive = [[255, 0, 0], [0, 255, 0], [255, 255, 255]]
+
+    default_by_kind = {
+        "red": [255, 0, 0],
+        "green": [0, 255, 0],
+        "white": [255, 255, 255],
+    }
+
+    missing = sorted(FESTIVE_KINDS - present)
+    slots_needed = 2 - len(present)
+    kinds_to_add = missing[:slots_needed]
+    used = set(tuple(c) for c in colors)
+
+    def neighbor_ok(idx: int, color: list[int]) -> bool:
+        if idx > 0 and colors[idx - 1] == color:
+            return False
+        if idx < len(colors) - 1 and colors[idx + 1] == color:
+            return False
+        return True
+
+    def pick(kind: str, avoid_dup: bool) -> list[int]:
+        # Prefer a pool festive color of this kind not already on the strip.
+        if avoid_dup:
+            for pc in pool_festive:
+                if color_kind(pc) == kind and tuple(pc) not in used:
+                    return pc
+        for pc in pool_festive:
+            if color_kind(pc) == kind:
+                return pc
+        return default_by_kind[kind]
+
+    done = 0
+    for idx, c in enumerate(colors):
+        if done >= slots_needed:
+            break
+        if color_kind(c) in FESTIVE_KINDS:
+            continue
+        kind = kinds_to_add[done]
+        new_color = pick(kind, avoid_dup=len(colors) <= len(pool))
+        if neighbor_ok(idx, new_color):
+            colors[idx] = new_color
+            used.add(tuple(new_color))
+            done += 1
+
+    return colors
 
 
 def usable_looks(holiday: dict | None, hidden: set[str]) -> list[dict]:
@@ -1353,7 +1461,7 @@ def plan_look(
     holidays = holidays_from_library(library, effective)
     holiday = active_holiday(on_date, holidays, effective)
     hidden = set((settings or {}).get("hiddenLooks") or [])
-    festive = bool(options.get("festive_only", True))
+    festive = bool(options.get("festive_mix", True))
     entries = usable_looks(holiday, hidden)
     entries = festive_only_looks(
         entries,
@@ -1462,21 +1570,6 @@ def _pick_adjacent_safe_color(
     return resolve_color(rng.choice(candidates))
 
 
-def festive_palette(
-    palette: list, holiday_id: str, options: dict | None = None
-) -> list:
-    """Apply festive_only: for Christmas, keep only red/green/white colors.
-
-    Returns the palette unchanged when festive_only is off, the season isn't
-    Christmas, or no colors would survive the filter.
-    """
-    if not bool((options or {}).get("festive_only", True)) or holiday_id != "christmas":
-        return palette
-    resolved = [resolve_color(c) for c in palette]
-    kept = [c for c in resolved if color_kind(c) in {"red", "green", "white"}]
-    return kept or palette
-
-
 def plan_static_colors(
     settings: dict | None,
     snapshot: dict,
@@ -1488,9 +1581,9 @@ def plan_static_colors(
     """Build a static-holiday-color WLED payload: solid colors only, no effects.
 
     Each segment gets a random solid color from the active holiday's palette.
-    When festive_only is enabled for Christmas, only red/green/white colors
-    are used. Returns a dict shaped like plan_look()'s return so the scheduler
-    can handle both uniformly.
+    When festive_mix is enabled for Christmas, the strip is guaranteed to show
+    at least 2 festive kinds (red/green/white). Returns a dict shaped like
+    plan_look()'s return so the scheduler can handle both uniformly.
     """
     options = options or {}
     rng = random.Random()
@@ -1502,9 +1595,6 @@ def plan_static_colors(
     palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
     if not palette:
         palette = [[255, 255, 255]]
-
-    # Respect festive_only: for Christmas, limit to red/green/white colors.
-    palette = festive_palette(palette, holiday_id, options)
 
     colors: list[list[int]] = []
     updates: list[dict] = []
@@ -1529,6 +1619,11 @@ def plan_static_colors(
                 "on": True,
             }
         )
+
+    # Christmas festive mix: guarantee at least 2 festive kinds (red/green/
+    # white) on the strip, swapping non-festive segments without introducing
+    # repeats while colors stay distinct.
+    colors = ensure_festive_mix(colors, palette, holiday_id, options)
 
     payload = {"on": True, "bri": int(state.get("bri") or 255), "seg": updates}
     summary = f"static colors ({holiday_id})"
@@ -1578,9 +1673,6 @@ def plan_variegated_colors(
     palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
     if not palette:
         palette = [[255, 255, 255]]
-
-    # Respect festive_only: for Christmas, limit to red/green/white colors.
-    palette = festive_palette(palette, holiday_id, options)
 
     colors: list[list[int]] = []
 
@@ -1635,6 +1727,15 @@ def plan_variegated_colors(
             led_entries.append((seg_id, pos, rgb_to_hex(color)))
             pos += 1
             led_counter += 1
+
+    # Christmas festive mix: guarantee at least 2 festive kinds (red/green/
+    # white) on the strip, swapping non-festive LEDs without introducing
+    # repeats while colors stay distinct. led_entries stays parallel to colors.
+    colors = ensure_festive_mix(colors, palette, holiday_id, options)
+    led_entries = [
+        (seg_id, pos, rgb_to_hex(color))
+        for (seg_id, pos, _), color in zip(led_entries, colors)
+    ]
 
     # Chunk into payloads of at most chunk_size LEDs each. A single segment
     # larger than the limit is split across multiple chunks, each with its

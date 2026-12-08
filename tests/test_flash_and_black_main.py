@@ -106,21 +106,5 @@ class ExactAfterVariegatedTests(unittest.TestCase):
             self.assertIs(seg.get("frz"), False, seg)
 
 
-class FestivePaletteTests(unittest.TestCase):
-    PAL = [[255, 0, 0], [0, 255, 0], [255, 255, 255], [0, 0, 255], [128, 0, 128]]
-
-    def test_christmas_keeps_red_green_white(self):
-        out = w.festive_palette(self.PAL, "christmas", {"festive_only": True})
-        self.assertEqual(out, [[255, 0, 0], [0, 255, 0], [255, 255, 255]])
-
-    def test_off_or_other_season_unchanged(self):
-        self.assertEqual(w.festive_palette(self.PAL, "christmas", {"festive_only": False}), self.PAL)
-        self.assertEqual(w.festive_palette(self.PAL, "halloween", {"festive_only": True}), self.PAL)
-
-    def test_falls_back_when_nothing_festive(self):
-        pal = [[0, 0, 255]]
-        self.assertEqual(w.festive_palette(pal, "christmas", {}), pal)
-
-
 if __name__ == "__main__":
     unittest.main()

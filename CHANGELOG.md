@@ -21,7 +21,7 @@
   - Variegated now sends each saved segment's `start`/`stop` (plus `grp`/`spc`) with its first chunk and removes leftover live segments. After an exact look collapsed WLED to one segment, the `i` array painted 6 of 339 LEDs and WLED blanked the rest.
 - Fix the per-LED flash on secondaries (measured with WLED live view: ~300 ms solid-color frame between old and new colors). Removed the pre- and post-mirror unfreeze POSTs; per-LED and variegated payloads no longer send `frz: false` (WLED's freeze on `i` is what holds the colors) and send `tt: 0`. One POST per per-LED host per apply.
 - `_mirror` no longer re-sends stale stored colors to a host that was unreachable before writing fresh ones.
-- Per-LED mirror now applies the festive-only filter (red/green/white for Christmas), shared with static and variegated via `festive_palette()`.
+- Per-LED mirror now applies the festive mix for Christmas (guarantees at least 2 festive kinds on the strip), shared with static and variegated via `ensure_festive_mix()`.
 - Per-LED recovery repost now checks WLED's HTTP status and closes the response: a 4xx/5xx is logged as a warning and returns False instead of "Recovered per-LED colors". If a poll's repost fails, the host stays marked for recovery and the next poll retries it.
 - Options labels for the WLED host checkboxes no longer say "comma-separated".
 - Per-LED reachability poll only reposts between sunset and the cutoff, so a restart during the day or overnight no longer turns the secondary on. Restarts outside that window are recorded as handled; the sunset apply sends fresh colors.
@@ -177,7 +177,7 @@ Apply lock + debounce to Govee, Hue, Twinkly bridges; scheduler debounce; host d
 ## 0.3.39||
 ## What is changed
 
-Static colors and variegated colors modes now respect the Festive colors only toggle — Christmas palettes filter to red/green/white when festive_only is on (default on), and honor it when turned off. Applies to random/static/variegated/mix look application modes.
+Static colors and variegated colors modes now respect the Festive mix toggle — Christmas output is guaranteed to show at least 2 festive kinds (red/green/white) when festive_mix is on (default on), and honors it when turned off. Applies to random/static/variegated/mix look application modes.
 
 ## Full changelog
 

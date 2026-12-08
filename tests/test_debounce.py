@@ -483,26 +483,27 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         self.assertEqual(seg["i"][0], 0)
         self.assertEqual(colors["tt"], 0)
 
-    def test_mirror_per_led_respects_festive_only_for_christmas(self):
+    def test_mirror_per_led_ensures_festive_mix_for_christmas(self):
         options = {
             scheduler.CONF_STATIC_COLORS_PAL: {
                 "christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255], [128, 0, 128]],
             },
-            "festive_only": True,
+            "festive_mix": True,
         }
         asyncio.run(self.sched._mirror_per_led(
             self._mirror_session(), self.base, {"leds": {"count": 20}},
             options, {"season": "christmas"}, {"bri": 200},
         ))
         colors = set(self.sent_payloads[-1]["seg"][0]["i"][1:])
-        self.assertEqual(colors, {"FF0000", "00FF00"})
+        self.assertIn("FF0000", colors)
+        self.assertIn("00FF00", colors)
 
     def test_mirror_per_led_festive_off_keeps_all_colors(self):
         options = {
             scheduler.CONF_STATIC_COLORS_PAL: {
                 "christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255]],
             },
-            "festive_only": False,
+            "festive_mix": False,
         }
         asyncio.run(self.sched._mirror_per_led(
             self._mirror_session(), self.base, {"leds": {"count": 9}},

@@ -19,7 +19,6 @@ from homeassistant.util import dt as dt_util
 
 from .compiler import (
     active_holiday,
-    festive_palette,
     holidays_from_library,
     load_palette_stops,
     plan_look,
@@ -27,6 +26,7 @@ from .compiler import (
     plan_variegated_colors,
     resolve_color,
     rgb_to_hex,
+    ensure_festive_mix,
     MAX_LEDS_PER_PAYLOAD,
     PREPARE_SETTLE_SECONDS,
 )
@@ -472,8 +472,6 @@ class HolidayLightScheduler:
         palette = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
         if not palette:
             palette = [[255, 255, 255]]
-        # Same festive-only filter as the main's static/variegated modes.
-        palette = festive_palette(palette, season, options)
         rng = random.Random()
 
         hex_colors: list[str] = []
@@ -495,6 +493,7 @@ class HolidayLightScheduler:
         n_colors = len(palette_colors)
 
         previous_color: list[int] | None = None
+        rgb_colors: list[list[int]] = []
         for led_index in range(led_count):
             color = palette_colors[led_index % n_colors]
             # Keep adjacent LEDs from matching: if this color equals the
@@ -502,8 +501,14 @@ class HolidayLightScheduler:
             # one more in the cycle so the next color differs.
             if previous_color is not None and color == previous_color and n_colors > 1:
                 color = palette_colors[(led_index + 1) % n_colors]
-            hex_colors.append(rgb_to_hex(color))
+            rgb_colors.append(color)
             previous_color = color
+
+        # Ensure Christmas output has at least 2 distinct festive kinds
+        # (red/green/white), per the festive_mix toggle.
+        rgb_colors = ensure_festive_mix(rgb_colors, palette_colors, season, options)
+
+        hex_colors: list[str] = [rgb_to_hex(c) for c in rgb_colors]
 
         # Chunk so each POST body stays under WLED's request limit.
         updates: list[dict] = []

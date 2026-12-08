@@ -264,23 +264,6 @@ class FestiveOnlyTests(unittest.TestCase):
         self.assertEqual(w.festive_only_looks(looks, "halloween", True), looks)
 
 
-class FestivePaletteTests(unittest.TestCase):
-    def test_limits_christmas_palette_pool(self):
-        recipes = [{"name": "a", "palettes": ["C9", "★ Winter Wonderland", "Sakura"]}]
-        result = w.limit_festive_palettes(recipes, "christmas", True)
-        self.assertEqual(result[0]["palettes"], ["C9"])
-
-    def test_disabled_keeps_all_palettes(self):
-        recipes = [{"name": "a", "palettes": ["C9", "★ Winter Wonderland"]}]
-        self.assertEqual(w.limit_festive_palettes(recipes, "christmas", False), recipes)
-
-    def test_blue_allowed_with_red_and_green(self):
-        self.assertTrue(w.has_festive_colors("C9 New"))
-
-    def test_blue_white_without_red_rejected(self):
-        self.assertFalse(w.has_festive_colors("★ Winter Wonderland"))
-
-
 class BuildLookGeometryTests(unittest.TestCase):
     def test_preserves_segment_ranges(self):
         segments = [
