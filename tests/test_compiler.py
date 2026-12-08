@@ -526,5 +526,47 @@ class DefaultPaletteColorResolutionTests(unittest.TestCase):
             f"default palette names missing from _COLOR_NAMES: {unresolved}",
         )
 
+
+class EnsureFestiveMixTests(unittest.TestCase):
+    """ensure_festive_mix must correct a strip that is already all one festive
+    color, not only replace non-festive slots."""
+
+    def setUp(self):
+        self.options = {"festive_mix": True}
+        self.palette = [[255, 0, 0], [0, 128, 0], [255, 255, 255]]
+
+    def test_corrects_strip_that_is_entirely_one_festive_color(self):
+        colors = [[255, 0, 0]] * 24  # all red: no non-festive slots for step 1
+        result = w.ensure_festive_mix(
+            list(colors), self.palette, "christmas", self.options
+        )
+        kinds = {w.color_kind(c) for c in result}
+        self.assertGreaterEqual(len(kinds & w.FESTIVE_KINDS), 2)
+
+    def test_all_white_strip_gets_a_second_festive_kind(self):
+        colors = [[255, 255, 255]] * 10
+        result = w.ensure_festive_mix(
+            list(colors), self.palette, "christmas", self.options
+        )
+        kinds = {w.color_kind(c) for c in result}
+        self.assertGreaterEqual(len(kinds & w.FESTIVE_KINDS), 2)
+
+    def test_already_mixed_strip_is_left_alone(self):
+        colors = [[255, 0, 0], [0, 128, 0], [255, 255, 255]] * 4
+        before = [tuple(c) for c in colors]
+        result = w.ensure_festive_mix(
+            list(colors), self.palette, "christmas", self.options
+        )
+        self.assertEqual([tuple(c) for c in result], before)
+
+    def test_non_festive_slots_still_replaced(self):
+        colors = [[0, 0, 255]] * 6  # blue: not festive
+        result = w.ensure_festive_mix(
+            list(colors), self.palette, "christmas", self.options
+        )
+        kinds = {w.color_kind(c) for c in result}
+        self.assertGreaterEqual(len(kinds & w.FESTIVE_KINDS), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,13 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 
-from .const import CONF_ENABLED, DOMAIN, PLATFORMS
+from .const import (
+    CONF_ENABLED,
+    CONF_FESTIVE_MIX,
+    CONF_FESTIVE_ONLY,
+    DOMAIN,
+    PLATFORMS,
+)
 from .coordinator import HolidayLightCoordinator
 from .govee_bridge import GoveeBridge
 from .hue_bridge import HueBridge
@@ -21,6 +27,20 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = HolidayLightCoordinator(hass, entry.data["host"], entry)
     await coordinator.async_config_entry_first_refresh()
+    # Migrate the legacy festive_only option to festive_mix at entry load.
+    # The scheduler merges saved options over the defaults, and the defaults
+    # contain festive_mix: True, so a saved festive_only: off was silently
+    # turned back on: merged options always had festive_mix present, so the
+    # compiler's migration branch never ran. Persist the rename here, before
+    # anything merges the options, so saved values are honored.
+    if (
+        CONF_FESTIVE_ONLY in entry.options
+        and CONF_FESTIVE_MIX not in entry.options
+    ):
+        migrated = {**entry.options}
+        migrated[CONF_FESTIVE_MIX] = migrated.pop(CONF_FESTIVE_ONLY)
+        await hass.config_entries.async_update_entry(entry, options=migrated)
+
     scheduler = HolidayLightScheduler(hass, entry, coordinator)
     bridge = GoveeBridge(hass, entry)
     twinkly_bridge = TwinklyBridge(hass, entry)
@@ -37,12 +57,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "unsub_bridge": unsub_bridge,
         "unsub_twinkly": unsub_twinkly,
         "unsub_hue": unsub_hue,
+        "options_snapshot": _options_without_enabled(entry),
     }
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Restore per-LED colors persisted across HA restarts (smart-plug power
+    # loss) so recovery doesn't depend on a mirror having run since HA start.
+    await scheduler.async_restore_state()
     # Respect a saved Stop: only start when the schedule is enabled.
     if scheduler.enabled:
         scheduler.async_start()
-    hass.data[DOMAIN][entry.entry_id]["options_snapshot"] = _options_without_enabled(entry)
     entry.async_on_unload(unsub_bridge)
     entry.async_on_unload(unsub_twinkly)
     entry.async_on_unload(unsub_hue)

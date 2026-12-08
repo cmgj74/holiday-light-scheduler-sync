@@ -17,6 +17,7 @@ CONF_INTENSITY_MIN = "intensity_min"
 CONF_INTENSITY_MAX = "intensity_max"
 CONF_WARM_LOOKS = "warm_looks"
 CONF_FESTIVE_MIX = "festive_mix"
+CONF_FESTIVE_ONLY = "festive_only"
 
 CONF_GOVEE_ENTITY = "govee_entity"
 CONF_GOVEE_ENTITIES = "govee_entities"

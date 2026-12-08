@@ -53,8 +53,9 @@ These palettes feed static colors mode and per-LED mirror mode.
 
 ## Secondary WLED controllers
 
-Add extra WLED hosts under **Secondary WLED hosts** (comma-separated), e.g.
-`192.168.1.217, 192.168.1.218`. Every applied look is mirrored to all of them.
+Add extra WLED hosts under **Secondary WLED hosts** and tick each host you
+want mirrored (checkboxes), e.g. `192.168.1.217` and `192.168.1.218`. Every
+applied look is mirrored to every selected host.
 
 Each mirror host runs in one of two modes:
 

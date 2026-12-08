@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
@@ -85,6 +86,11 @@ class HolidayLightScheduler:
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
+        # Per-LED restart recovery persisted across HA restarts (smart-plug
+        # power cuts). Loaded from .storage at setup; updated after every
+        # successful per-LED mirror so recovery works even if no mirror has
+        # run yet since HA started.
+        self._store = Store(hass, 1, f"{DOMAIN}_{entry.entry_id}")
 
     def async_start(self) -> None:
         self._enabled = True
@@ -114,6 +120,25 @@ class HolidayLightScheduler:
             self.hass.config_entries.async_update_entry(
                 self.entry, options={**self.entry.options, CONF_ENABLED: enabled}
             )
+
+    async def async_restore_state(self) -> None:
+        """Load persisted per-LED colors from .storage into memory.
+
+        Populates ``_last_per_led_payload`` / ``_last_per_led_prepare`` so
+        per-LED restart recovery works even when no mirror has run since HA
+        started (smart-plug power loss while HA was down).
+        """
+        data = await self._store.async_load() or {}
+        payloads = data.get("per_led_payload", {})
+        if not isinstance(payloads, dict):
+            payloads = {}
+        prepares = data.get("per_led_prepare", {})
+        if not isinstance(prepares, dict):
+            prepares = {}
+        for host, payload in payloads.items():
+            self._last_per_led_payload[host] = payload
+        for host, prepare in prepares.items():
+            self._last_per_led_prepare[host] = prepare
 
     def _cancel_look_timer(self) -> None:
         """Cancel the pending look timer. Every reschedule goes through here,
@@ -559,6 +584,15 @@ class HolidayLightScheduler:
         }
         if payload_bri is not None:
             self._last_per_led_payload[host]["bri"] = payload_bri
+        # Persist for restart recovery across HA restarts / smart-plug power
+        # loss: re-send these exact colors when this host comes back, even if
+        # no mirror has run since HA started.
+        await self._store.async_save(
+            {
+                "per_led_payload": dict(self._last_per_led_payload),
+                "per_led_prepare": dict(self._last_per_led_prepare),
+            }
+        )
         # This host now has fresh colors: record its uptime so the next
         # reachability poll doesn't treat an earlier restart as pending.
         self._per_led_host_uptime[host] = (target_info or {}).get("uptime")

@@ -520,6 +520,19 @@ def ensure_festive_mix(
             used.add(tuple(new_color))
             done += 1
 
+    # Step 2: the strip is fully festive already but only one festive kind is
+    # present (e.g. all red or all white). Step 1 only touches non-festive
+    # slots, so such a strip would stay a single color forever. Repaint one
+    # festive slot with a missing festive kind so the mix rule is satisfied.
+    if len(festive_kinds(colors)) < 2:
+        missing = sorted(FESTIVE_KINDS - festive_kinds(colors))[0]
+        for idx, c in enumerate(colors):
+            if color_kind(c) != missing:
+                new_color = pick(missing, avoid_dup=len(colors) <= len(pool))
+                if neighbor_ok(idx, new_color) and tuple(new_color) != tuple(c):
+                    colors[idx] = new_color
+                    break
+
     return colors
 
 
