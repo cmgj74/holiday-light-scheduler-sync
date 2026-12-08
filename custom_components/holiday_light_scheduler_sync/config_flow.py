@@ -313,7 +313,9 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
             vol.Required(CONF_MAX_MINUTES, default=current[CONF_MAX_MINUTES]): number(CONF_MAX_MINUTES, 1, 240),
             vol.Required(CONF_SUNSET_OFFSET, default=current[CONF_SUNSET_OFFSET]): number(CONF_SUNSET_OFFSET, -120, 120),
-            vol.Required(CONF_CUTOFF_TIME, default=current[CONF_CUTOFF_TIME]): cv.time,
+            vol.Required(CONF_CUTOFF_TIME, default=current[CONF_CUTOFF_TIME]): vol.All(
+                cv.time, lambda t: t.strftime("%H:%M")
+            ),
             vol.Required(CONF_MORNING_ENABLED, default=current[CONF_MORNING_ENABLED]): bool,
             vol.Optional(CONF_MORNING_MINUTES_BEFORE_SUNRISE, default=current[CONF_MORNING_MINUTES_BEFORE_SUNRISE]): number(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 1, 180),
             vol.Required(

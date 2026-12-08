@@ -1,5 +1,7 @@
 # Changelog
 ||
+## 0.4.2||
+- Fix: config flow 500 error ("Config flow could not be loaded: 500 Internal Server Error"). `cv.time` with a string default (`"HH:MM"`) was validated through voluptuous's schema validator into a `datetime.time` object, which HA's form builder cannot JSON-serialize. Wrapped with `vol.All(cv.time, lambda t: t.strftime("%H:%M"))` so defaults stay JSON-serializable strings and submitted `time` objects are converted back to `"HH:MM"` strings.
 ## 0.4.1||
 - Fix: `_past_cutoff()` now handles cutoffs after midnight (e.g. 01:00) — previously `now.time() >= cutoff` skipped every look from cutoff onward, including evening looks at 23:00+ and morning looks when cutoff < morning start. `_schedule_next()` and `_apply()` use `_past_cutoff()` instead of raw time comparison.
 - Fix: `_apply(..., morning_window=True)` now bypasses the cutoff check, so morning scheduled looks run even when the clock time is past the cutoff.
