@@ -1,5 +1,8 @@
 # Changelog
 ||
+## 0.3.67||
+- Removed duplicate RGB color names from `COLOR_NAMES` (`lime`→green, `aqua`→cyan, `fuchsia`→magenta): each name resolved to an identical RGB, so checking both members of a pair collapsed the palette pool and caused colors to repeat sooner than expected. The multi-select dropdown now offers each unique color exactly once.
+||
 ## 0.3.66||
 - Fix "Stop schedule" not stopping. Each "Apply look now" scheduled the next look without cancelling the previous timer, so presses piled up timers and Stop cancelled only the newest; the rest still fired (and a fired timer didn't check whether the schedule was stopped). Now every reschedule cancels the pending timer first, scheduled looks are skipped while stopped, and starting twice can't duplicate the look or poll timers.
 - Stop/Start is now remembered across Home Assistant restarts and integration reloads: the buttons, the "Scheduler enabled" switch and the start/stop services save it in the options (without reloading), and setup only starts the schedule when it's enabled.
