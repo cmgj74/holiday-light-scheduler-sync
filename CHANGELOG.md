@@ -1,5 +1,9 @@
 # Changelog
 ||
+## 0.4.0||
+- Add: new `switch_entities` option (multi-select over `switch.*` entities). Switches turn on at the start of every scheduled look (evening and morning windows) and off at cutoff, sunrise, and Stop/Unload, via `homeassistant.turn_on`/`turn_off` with per-entity warning on failure.
+- Add: new independent morning window. `morning_enabled` (bool) + `morning_minutes_before_sunrise` (int, default 30) schedules a window starting at sunrise minus the offset, running interval looks until sunrise, then switching off and rescheduling for tomorrow.
+- Change: `cutoff_time` (`cv.time` time picker, stored as `"HH:MM"`) replaces the `cutoff_hour`/`cutoff_minute` number sliders; legacy hour/minute options are migrated on load and the number entities are removed.
 ## 0.3.72||
 - Fix: `hass.config_entries.async_update_entry` is no longer awaited — HA's entry update is synchronous (returns bool); awaiting it raised `TypeError: object bool can't be used in 'await' expression` and blocked setup for any entry still on `festive_only`.
 - Fix: `scheduler._mirror_per_led` guards `Store.async_save` with `getattr(..., None)` so tests constructing the scheduler via `__new__` (bypassing `__init__`) don't break on the missing `_store` attribute; production always sets `_store` in `__init__`.

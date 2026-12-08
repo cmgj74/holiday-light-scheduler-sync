@@ -32,8 +32,7 @@ from .compiler import (
     PREPARE_SETTLE_SECONDS,
 )
 from .const import (
-    CONF_CUTOFF_HOUR,
-    CONF_CUTOFF_MINUTE,
+    CONF_CUTOFF_TIME,
     CONF_ENABLED,
     CONF_LOOK_MODE,
     CONF_MAX_MINUTES,
@@ -41,9 +40,12 @@ from .const import (
     CONF_MIRROR_BRIGHTNESS,
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
+    CONF_MORNING_ENABLED,
+    CONF_MORNING_MINUTES_BEFORE_SUNRISE,
     CONF_PALETTE_AUTO_SYNC,
     CONF_PER_LED_HOSTS,
     CONF_STATIC_COLORS_PAL,
+    CONF_SWITCH_ENTITIES,
     CONF_SUNSET_OFFSET,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -83,6 +85,7 @@ class HolidayLightScheduler:
         # applies (smart plug off at night, back on in the morning).
         self._per_led_poll_unsub: CALLBACK_TYPE | None = None
         self._per_led_host_uptime: dict[str, float | None] = {}
+        self._morning_unsub: CALLBACK_TYPE | None = None
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -96,14 +99,21 @@ class HolidayLightScheduler:
         self._enabled = True
         self._schedule_sunset()
         self._schedule_per_led_reachability_poll()
+        if self._options().get(CONF_MORNING_ENABLED):
+            self._schedule_morning()
 
     def async_stop(self) -> None:
         """Stop timers for this run (also used on unload; doesn't persist)."""
         self._enabled = False
         self._cancel_look_timer()
+        self._cancel_morning_timer()
         if self._per_led_poll_unsub:
             self._per_led_poll_unsub()
             self._per_led_poll_unsub = None
+        # Turn switches off when stopped
+        task = getattr(self.hass, "async_create_task", None)
+        if task:
+            task(self._set_switches(False))
 
     def async_set_enabled(self, enabled: bool) -> None:
         """Start or stop the schedule and remember it across restarts.
@@ -167,7 +177,8 @@ class HolidayLightScheduler:
 
     def _past_cutoff(self) -> bool:
         options = self._options()
-        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
+        cutoff_str = options[CONF_CUTOFF_TIME]
+        cutoff = datetime.strptime(cutoff_str, "%H:%M").time() if isinstance(cutoff_str, str) else cutoff_str
         return dt_util.now().time() >= cutoff
 
     def _start_time(self, day) -> datetime | None:
@@ -189,7 +200,8 @@ class HolidayLightScheduler:
         from the start time through midnight and on until the cutoff.
         """
         options = self._options()
-        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
+        cutoff_str = options[CONF_CUTOFF_TIME]
+        cutoff = datetime.strptime(cutoff_str, "%H:%M").time() if isinstance(cutoff_str, str) else cutoff_str
         now = dt_util.now()
         start = self._start_time(now.date())
         if start is None:
@@ -239,9 +251,12 @@ class HolidayLightScheduler:
         if not self._enabled:
             return
         options = self._options()
-        cutoff = time(int(options[CONF_CUTOFF_HOUR]), int(options[CONF_CUTOFF_MINUTE]))
+        cutoff_str = options[CONF_CUTOFF_TIME]
+        cutoff = datetime.strptime(cutoff_str, "%H:%M").time() if isinstance(cutoff_str, str) else cutoff_str
         now = dt_util.now()
         if now.time() >= cutoff:
+            # End of show: turn switches off before rescheduling sunset
+            self.hass.async_create_task(self._set_switches(False))
             self._schedule_sunset()
             return
         low = max(1, int(options[CONF_MIN_MINUTES]))
@@ -250,12 +265,123 @@ class HolidayLightScheduler:
         _LOGGER.debug("Next look in %s minutes", delay)
         self._unsub = async_call_later(self.hass, delay * 60, self._interval_arrived)
 
+    async def _set_switches(self, on: bool) -> None:
+        """Turn all configured switch entities on or off."""
+        entities = self._options().get(CONF_SWITCH_ENTITIES, [])
+        if not entities:
+            return
+        service = "turn_on" if on else "turn_off"
+        for entity_id in entities:
+            try:
+                await self.hass.services.async_call(
+                    "homeassistant",
+                    service,
+                    {"entity_id": entity_id},
+                    blocking=True,
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Failed to %s switch %s: %s", service, entity_id, err)
+
+    def _cancel_morning_timer(self) -> None:
+        unsub = getattr(self, "_morning_unsub", None)
+        if unsub:
+            unsub()
+            self._morning_unsub = None
+
+    def _schedule_morning(self) -> None:
+        """Schedule the morning window: start at sunrise - offset, end at sunrise."""
+        self._cancel_morning_timer()
+        if not self._enabled:
+            return
+        options = self._options()
+        if not options.get(CONF_MORNING_ENABLED):
+            return
+        now = dt_util.now()
+        today = now.date()
+        sunrise = get_astral_event_date(self.hass, "sunrise", today)
+        if sunrise is None:
+            _LOGGER.warning("No sunrise available; retrying morning in one hour")
+            self._morning_unsub = async_call_later(
+                self.hass, 3600, self._morning_arrived
+            )
+            return
+        offset = int(options.get(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 30) or 30)
+        start = sunrise - timedelta(minutes=offset)
+        start_local = dt_util.as_local(start)
+        if start_local <= now:
+            tomorrow = (now + timedelta(days=1)).date()
+            sunrise = get_astral_event_date(self.hass, "sunrise", tomorrow)
+            if sunrise is None:
+                _LOGGER.warning("No sunrise for tomorrow; retrying morning in one hour")
+                self._morning_unsub = async_call_later(
+                    self.hass, 3600, self._morning_arrived
+                )
+                return
+            start = sunrise - timedelta(minutes=offset)
+        _LOGGER.debug(
+            "Morning window scheduled at %s (sunrise - %s min)", start, offset
+        )
+        self._morning_unsub = async_track_point_in_utc_time(
+            self.hass, self._morning_arrived, start
+        )
+
+    async def _morning_arrived(self, _now: datetime) -> None:
+        """Morning window start: turn switches on, apply look, schedule intervals until sunrise."""
+        await self._set_switches(True)
+        await self._apply(morning_window=True)
+        self._schedule_morning_interval()
+
+    def _schedule_morning_interval(self) -> None:
+        """Schedule the next interval look during the morning window (until sunrise)."""
+        self._cancel_morning_timer()
+        if not self._enabled:
+            return
+        options = self._options()
+        if not options.get(CONF_MORNING_ENABLED):
+            return
+        now = dt_util.now()
+        today = now.date()
+        sunrise = get_astral_event_date(self.hass, "sunrise", today)
+        if sunrise is None:
+            return
+        sunrise_local = dt_util.as_local(sunrise)
+        if now >= sunrise_local:
+            self._end_morning_window()
+            return
+        low = max(1, int(options[CONF_MIN_MINUTES]))
+        high = max(low, int(options[CONF_MAX_MINUTES]))
+        delay = random.randint(low, high)
+        delay_dt = timedelta(minutes=delay)
+        if now + delay_dt >= sunrise_local:
+            # Not enough time for another interval; wait until sunrise
+            seconds = max(1, int((sunrise_local - now).total_seconds()))
+            self._morning_unsub = async_call_later(
+                self.hass, seconds, self._end_morning_window
+            )
+            return
+        _LOGGER.debug("Next morning look in %s minutes", delay)
+        self._morning_unsub = async_call_later(
+            self.hass, delay * 60, self._morning_interval_arrived
+        )
+
+    async def _morning_interval_arrived(self, _now: datetime) -> None:
+        await self._apply(morning_window=True)
+        self._schedule_morning_interval()
+
+    def _end_morning_window(self, _now: datetime | None = None) -> None:
+        """End morning window: turn switches off, cancel timers, reschedule tomorrow."""
+        task = getattr(self.hass, "async_create_task", None)
+        if task:
+            task(self._set_switches(False))
+        self._cancel_morning_timer()
+        self._schedule_morning()  # reschedule for tomorrow
+
     async def async_apply_now(self) -> dict[str, Any]:
         result = await self._apply(force=True)
         self._schedule_next()
         return result
 
-    async def _apply(self, force: bool = False) -> dict[str, Any]:
+    async def _apply(self, force: bool = False, morning_window: bool = False) -> dict[str, Any]:
         if not force and not self._enabled:
             # A timer that fired after Stop (or one scheduled before it).
             _LOGGER.debug("Schedule stopped; skipping scheduled look")
@@ -263,6 +389,8 @@ class HolidayLightScheduler:
         if not force and self._past_cutoff():
             _LOGGER.info("Cutoff reached; skipping scheduled look so WLED can stay off")
             return self.last_result or {"skipped": "cutoff"}
+        # Turn switches on at the very start of every apply (before painting lights)
+        await self._set_switches(True)
         async with self._apply_lock:
             debounce_seconds = _APPLY_DEBOUNCE_FORCE_SECONDS if force else _APPLY_DEBOUNCE_SECONDS
             if self._last_apply_time is not None:

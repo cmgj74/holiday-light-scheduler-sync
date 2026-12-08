@@ -831,8 +831,7 @@ class ShowWindowTests(unittest.TestCase):
         sched = scheduler.HolidayLightScheduler.__new__(scheduler.HolidayLightScheduler)
         sched.hass = object()
         opts = {
-            scheduler.CONF_CUTOFF_HOUR: cutoff_hm[0],
-            scheduler.CONF_CUTOFF_MINUTE: cutoff_hm[1],
+            scheduler.CONF_CUTOFF_TIME: f"{cutoff_hm[0]:02d}:{cutoff_hm[1]:02d}",
         }
         if offset is not None:
             opts[scheduler.CONF_SUNSET_OFFSET] = offset
@@ -918,7 +917,7 @@ class StopScheduleTests(unittest.TestCase):
         self.sched._per_led_poll_unsub = None
         self.sched._enabled = True
         self.sched._options = lambda: {
-            scheduler.CONF_CUTOFF_HOUR: 23, scheduler.CONF_CUTOFF_MINUTE: 59,
+            scheduler.CONF_CUTOFF_TIME: "23:59",
             scheduler.CONF_MIN_MINUTES: 5, scheduler.CONF_MAX_MINUTES: 10,
         }
         self.timers = []  # [callback, cancelled?]

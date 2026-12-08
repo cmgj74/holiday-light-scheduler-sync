@@ -9,8 +9,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    CONF_CUTOFF_HOUR,
-    CONF_CUTOFF_MINUTE,
     CONF_INTENSITY_MAX,
     CONF_INTENSITY_MIN,
     CONF_MAX_MINUTES,
@@ -25,8 +23,6 @@ from .coordinator import HolidayLightCoordinator
 NUMBERS = [
     (CONF_MIN_MINUTES, "Min minutes between looks", 1, 240, 1),
     (CONF_MAX_MINUTES, "Max minutes between looks", 1, 240, 1),
-    (CONF_CUTOFF_HOUR, "Cutoff hour", 0, 23, 1),
-    (CONF_CUTOFF_MINUTE, "Cutoff minute", 0, 59, 1),
     (CONF_SPEED_MIN, "Speed minimum", 1, 255, 1),
     (CONF_SPEED_MAX, "Speed maximum", 1, 255, 1),
     (CONF_INTENSITY_MIN, "Intensity minimum", 1, 255, 1),

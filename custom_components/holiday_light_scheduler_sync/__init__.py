@@ -9,6 +9,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 
 from .const import (
+    CONF_CUTOFF_HOUR,
+    CONF_CUTOFF_MINUTE,
+    CONF_CUTOFF_TIME,
     CONF_ENABLED,
     CONF_FESTIVE_MIX,
     CONF_FESTIVE_ONLY,
@@ -39,6 +42,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ):
         migrated = {**entry.options}
         migrated[CONF_FESTIVE_MIX] = migrated.pop(CONF_FESTIVE_ONLY)
+        hass.config_entries.async_update_entry(entry, options=migrated)
+
+    # Migrate legacy cutoff_hour/cutoff_minute to cutoff_time (time picker).
+    if CONF_CUTOFF_HOUR in entry.options or CONF_CUTOFF_MINUTE in entry.options:
+        migrated = {**entry.options}
+        hour = int(migrated.pop(CONF_CUTOFF_HOUR, 23))
+        minute = int(migrated.pop(CONF_CUTOFF_MINUTE, 0))
+        migrated[CONF_CUTOFF_TIME] = f"{hour:02d}:{minute:02d}"
         hass.config_entries.async_update_entry(entry, options=migrated)
 
     scheduler = HolidayLightScheduler(hass, entry, coordinator)

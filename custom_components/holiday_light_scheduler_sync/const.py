@@ -1,5 +1,7 @@
 """Constants for Holiday Light Scheduler & Sync."""
 
+from datetime import time
+
 DOMAIN = "holiday_light_scheduler_sync"
 
 CONF_HOST = "host"
@@ -8,8 +10,10 @@ DEFAULT_HOST = "192.168.1.230"
 CONF_MIN_MINUTES = "min_minutes"
 CONF_MAX_MINUTES = "max_minutes"
 CONF_SUNSET_OFFSET = "sunset_offset_minutes"
-CONF_CUTOFF_HOUR = "cutoff_hour"
-CONF_CUTOFF_MINUTE = "cutoff_minute"
+CONF_CUTOFF_HOUR = "cutoff_hour"          # legacy, kept for migration
+CONF_CUTOFF_MINUTE = "cutoff_minute"      # legacy, kept for migration
+CONF_CUTOFF_TIME = "cutoff_time"
+CONF_SWITCH_ENTITIES = "switch_entities"
 CONF_MODE = "mode"
 CONF_SPEED_MIN = "speed_min"
 CONF_SPEED_MAX = "speed_max"
@@ -38,6 +42,8 @@ CONF_LIBRARY_URL = "library_url"
 CONF_ENABLED = "enabled"
 CONF_LOOK_MODE = "look_mode"
 CONF_STATIC_COLORS_PAL = "static_colors_palettes"
+CONF_MORNING_ENABLED = "morning_enabled"
+CONF_MORNING_MINUTES_BEFORE_SUNRISE = "morning_minutes_before_sunrise"
 
 LIBRARY_SOURCE_BUNDLED = "bundled"
 LIBRARY_SOURCE_CONTROLLER = "controller"
@@ -55,8 +61,8 @@ DEFAULT_OPTIONS = {
     CONF_MIN_MINUTES: 5,
     CONF_MAX_MINUTES: 10,
     CONF_SUNSET_OFFSET: 0,
-    CONF_CUTOFF_HOUR: 23,
-    CONF_CUTOFF_MINUTE: 0,
+    CONF_CUTOFF_TIME: "23:00",
+    CONF_SWITCH_ENTITIES: [],
     CONF_MODE: "random",
     CONF_SPEED_MIN: 75,
     CONF_SPEED_MAX: 110,
@@ -98,6 +104,8 @@ DEFAULT_OPTIONS = {
         "cinco_de_mayo": ["red", "white", "green", "orange", "pink"],
         "normal": ["white", "warm_white", "cool_white"],
     },
+    CONF_MORNING_ENABLED: False,
+    CONF_MORNING_MINUTES_BEFORE_SUNRISE: 30,
 }
 
 PLATFORMS = ["button", "number", "select", "sensor", "switch"]

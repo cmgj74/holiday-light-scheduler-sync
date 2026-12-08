@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import time
 from typing import Any
 
 import aiohttp
@@ -17,9 +18,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 _LOGGER = logging.getLogger(__name__)
 
 from .const import (
-    CONF_CUTOFF_HOUR,
+    CONF_CUTOFF_TIME,
+    CONF_MORNING_ENABLED,
+    CONF_MORNING_MINUTES_BEFORE_SUNRISE,
     CONF_SUNSET_OFFSET,
-    CONF_CUTOFF_MINUTE,
+    CONF_SWITCH_ENTITIES,
     CONF_ENABLED,
     CONF_FESTIVE_MIX,
     CONF_GOVEE_AUTO,
@@ -256,6 +259,11 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 if colors:
                     palettes[season] = colors
             user_input[CONF_STATIC_COLORS_PAL] = palettes
+            # cv.time returns a datetime.time object; store as HH:MM string
+            # so it survives JSON serialization in config entry options.
+            cutoff = user_input.get(CONF_CUTOFF_TIME)
+            if isinstance(cutoff, time):
+                user_input[CONF_CUTOFF_TIME] = cutoff.strftime("%H:%M")
             return self.async_create_entry(title="", data=user_input)
 
         number = lambda key, lo, hi: vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
@@ -294,13 +302,20 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         })
         hue_entity_schema = cv.multi_select(hue_choices) if hue_choices else None
 
+        # Switch entity choices for pre/post-show control
+        switch_choices = sorted({
+            e.entity_id for e in self.hass.states.async_all() if e.domain == "switch"
+        })
+        switch_entity_schema = cv.multi_select(switch_choices) if switch_choices else None
+
         fields = {
             vol.Required(CONF_ENABLED, default=current[CONF_ENABLED]): bool,
             vol.Required(CONF_MIN_MINUTES, default=current[CONF_MIN_MINUTES]): number(CONF_MIN_MINUTES, 1, 240),
             vol.Required(CONF_MAX_MINUTES, default=current[CONF_MAX_MINUTES]): number(CONF_MAX_MINUTES, 1, 240),
             vol.Required(CONF_SUNSET_OFFSET, default=current[CONF_SUNSET_OFFSET]): number(CONF_SUNSET_OFFSET, -120, 120),
-            vol.Required(CONF_CUTOFF_HOUR, default=current[CONF_CUTOFF_HOUR]): number(CONF_CUTOFF_HOUR, 0, 23),
-            vol.Required(CONF_CUTOFF_MINUTE, default=current[CONF_CUTOFF_MINUTE]): number(CONF_CUTOFF_MINUTE, 0, 59),
+            vol.Required(CONF_CUTOFF_TIME, default=current[CONF_CUTOFF_TIME]): cv.time,
+            vol.Required(CONF_MORNING_ENABLED, default=current[CONF_MORNING_ENABLED]): bool,
+            vol.Optional(CONF_MORNING_MINUTES_BEFORE_SUNRISE, default=current[CONF_MORNING_MINUTES_BEFORE_SUNRISE]): number(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 1, 180),
             vol.Required(
                 CONF_MODE,
                 default=current[CONF_MODE],
@@ -340,6 +355,9 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         if hue_entity_schema is not None:
             fields[vol.Optional(CONF_HUE_ENTITIES)] = hue_entity_schema
             conditional_keys.add(CONF_HUE_ENTITIES)
+        if switch_entity_schema is not None:
+            fields[vol.Optional(CONF_SWITCH_ENTITIES, default=current[CONF_SWITCH_ENTITIES])] = switch_entity_schema
+            conditional_keys.add(CONF_SWITCH_ENTITIES)
         # Mirror / per-LED host checkboxes: discovered WLED instances from HA,
         # excluding the main controller host so it doesn't appear as its own mirror target.
         wled_hosts = discover_wled_hosts(self.hass)
