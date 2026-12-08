@@ -1,5 +1,13 @@
 # Changelog
 ||
+## 0.3.72||
+- Fix: `hass.config_entries.async_update_entry` is no longer awaited — HA's entry update is synchronous (returns bool); awaiting it raised `TypeError: object bool can't be used in 'await' expression` and blocked setup for any entry still on `festive_only`.
+- Fix: `scheduler._mirror_per_led` guards `Store.async_save` with `getattr(..., None)` so tests constructing the scheduler via `__new__` (bypassing `__init__`) don't break on the missing `_store` attribute; production always sets `_store` in `__init__`.
+- Test: `test_debounce.py` now stubs `homeassistant.helpers.storage.Store` and `aiohttp` so all 46 debounce tests import and run (previously 0 ran).
+## 0.3.71||
+- Fix: removed `await` from `hass.config_entries.async_update_entry` in `async_setup_entry` — it's a synchronous HA call returning a bool, so awaiting it raised `TypeError: object bool can't be used in 'await' expression` and blocked setup for any entry still on `festive_only`.
+- Add `homeassistant.helpers.storage.Store` stub to `test_debounce.py` so the suite imports after `scheduler.py` began using `Store` for per-LED payload persistence.
+- Release housekeeping: `manifest.json` version bumped to 0.3.71; changelog entry added.
 ## 0.3.70||
 - Fix release: `manifest.json` version bumped to 0.3.70 (was 0.3.68). `test_falls_back_to_normal_palette` in `test_plan_variegated_colors.py` now passes `festive_mix: False` since Christmas defaults to festive mix on.
 - Migration: a saved `festive_only="off"` is honored after the `festive_only` → `festive_mix` rename (checked in `ensure_festive_mix()` and `plan_look()`), so turning it off isn't silently reverted to on.

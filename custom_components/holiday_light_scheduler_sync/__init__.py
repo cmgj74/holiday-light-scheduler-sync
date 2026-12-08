@@ -39,7 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ):
         migrated = {**entry.options}
         migrated[CONF_FESTIVE_MIX] = migrated.pop(CONF_FESTIVE_ONLY)
-        await hass.config_entries.async_update_entry(entry, options=migrated)
+        hass.config_entries.async_update_entry(entry, options=migrated)
 
     scheduler = HolidayLightScheduler(hass, entry, coordinator)
     bridge = GoveeBridge(hass, entry)

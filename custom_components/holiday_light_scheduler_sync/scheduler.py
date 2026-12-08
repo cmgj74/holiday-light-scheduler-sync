@@ -587,12 +587,14 @@ class HolidayLightScheduler:
         # Persist for restart recovery across HA restarts / smart-plug power
         # loss: re-send these exact colors when this host comes back, even if
         # no mirror has run since HA started.
-        await self._store.async_save(
-            {
-                "per_led_payload": dict(self._last_per_led_payload),
-                "per_led_prepare": dict(self._last_per_led_prepare),
-            }
-        )
+        store = getattr(self, "_store", None)
+        if store is not None:
+            await store.async_save(
+                {
+                    "per_led_payload": dict(self._last_per_led_payload),
+                    "per_led_prepare": dict(self._last_per_led_prepare),
+                }
+            )
         # This host now has fresh colors: record its uptime so the next
         # reachability poll doesn't treat an earlier restart as pending.
         self._per_led_host_uptime[host] = (target_info or {}).get("uptime")

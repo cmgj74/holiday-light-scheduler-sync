@@ -89,6 +89,23 @@ def _stub_homeassistant() -> None:
     helpers_mod.entity_registry = er_mod
     helpers_mod.device_registry = types.ModuleType("device_registry")
 
+    # homeassistant.helpers.storage
+    class Store:
+        def __init__(self, hass, version, key):  # noqa: ARG001
+            self.version = version
+            self.key = key
+
+        async def async_load(self):  # noqa: ARG002
+            return None
+
+        async def async_save(self, data):  # noqa: ARG002
+            return None
+
+    _module(
+        "homeassistant.helpers.storage",
+        {"Store": Store},
+    )
+
     # homeassistant.helpers.update_coordinator
     class DataUpdateCoordinator:
         def __class_getitem__(cls, item):
@@ -125,6 +142,16 @@ def _stub_homeassistant() -> None:
     _module(
         "homeassistant.helpers.aiohttp_client",
         {"async_get_clientsession": lambda hass=None: None},
+    )
+
+    # aiohttp (scheduler.py imports it; tests never call it)
+    class _ClientTimeout:
+        def __init__(self, total=None):  # noqa: ARG002
+            self.total = total
+
+    _module(
+        "aiohttp",
+        {"ClientSession": object, "ClientError": Exception, "ClientTimeout": _ClientTimeout},
     )
 
     # homeassistant.helpers.event
