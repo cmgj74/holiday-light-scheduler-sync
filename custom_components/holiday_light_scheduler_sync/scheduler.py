@@ -59,19 +59,24 @@ _APPLY_DEBOUNCE_SECONDS = 2.0
 _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
 
 
-def _parse_cutoff_time(value: Any) -> time:
+def _parse_cutoff_time(value: Any, default: time = time(23, 0)) -> time:
     """Parse a cutoff time accepting "HH:MM" or "HH:MM:SS" strings or a time object.
 
     HA's TimeSelector serializes as "HH:MM:SS"; legacy config entries may store
-    "HH:MM". Accept both plus a datetime.time object (defensive).
+    "HH:MM". Accept both plus a datetime.time object (defensive). Any
+    unparseable value falls back to ``default`` (23:00) rather than breaking
+    scheduling.
     """
-    if isinstance(value, time):
-        return value
-    parts = str(value).split(":")
-    hours = int(parts[0])
-    minutes = int(parts[1]) if len(parts) > 1 else 0
-    seconds = int(parts[2]) if len(parts) > 2 else 0
-    return time(hours, minutes, seconds)
+    try:
+        if isinstance(value, time):
+            return value
+        parts = str(value).split(":")
+        hours = int(parts[0])
+        minutes = int(parts[1]) if len(parts) > 1 else 0
+        seconds = int(parts[2]) if len(parts) > 2 else 0
+        return time(hours, minutes, seconds)
+    except (TypeError, ValueError, IndexError):
+        return default
 
 
 class HolidayLightScheduler:

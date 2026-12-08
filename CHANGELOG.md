@@ -1,5 +1,8 @@
 # Changelog
 ||
+## 0.4.4||
+- Add tests for `_parse_cutoff_time()` (HH:MM, HH:MM:SS, time object, bad-value fallback) — previously untested.
+- `_parse_cutoff_time()` now falls back to a default (23:00) instead of raising on malformed input, so a bad `cutoff_time` can't break scheduling.
 ## 0.4.3||
 - Fix: config flow 500 error ("Config flow could not be loaded: 500 Internal Server Error") — v0.4.2's `vol.All(cv.time, ...)` wrapper still 500s because HA's form builder serializes the schema validator output itself. Replaced `cv.time` with `selector.TimeSelector()` (native HA time picker, serializes as `"HH:MM:SS"` string). Added `_parse_cutoff_time()` helper in scheduler.py accepting both `"HH:MM"` (legacy) and `"HH:MM:SS"` (TimeSelector) formats, used by `_past_cutoff()` and `_in_show_window()`.
 ## 0.4.2||

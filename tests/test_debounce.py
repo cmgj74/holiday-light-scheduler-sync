@@ -11,7 +11,7 @@ import sys
 import types
 import unittest
 import unittest.mock
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1167,6 +1167,32 @@ class MorningWindowApplyTests(unittest.TestCase):
             result = await self.sched._apply(morning_window=True)
         self.assertNotEqual(result, {"skipped": "cutoff"})
         self.assertTrue(self.switch_on)
+
+
+class CutoffParseTests(unittest.TestCase):
+    """_parse_cutoff_time must accept "HH:MM", "HH:MM:SS", time objects,
+    and fall back to a default on bad input instead of raising."""
+
+    def test_hh_mm(self):
+        self.assertEqual(scheduler._parse_cutoff_time("23:00"), time(23, 0))
+        self.assertEqual(scheduler._parse_cutoff_time("01:00"), time(1, 0))
+
+    def test_hh_mm_ss(self):
+        self.assertEqual(scheduler._parse_cutoff_time("23:00:00"), time(23, 0))
+        self.assertEqual(scheduler._parse_cutoff_time("01:30:45"), time(1, 30, 45))
+
+    def test_time_object_passed_through(self):
+        t = time(5, 30)
+        self.assertIs(scheduler._parse_cutoff_time(t), t)
+
+    def test_bad_value_falls_back_to_default(self):
+        for bad in ("garbage", "", "25:99", None, 123):
+            self.assertEqual(scheduler._parse_cutoff_time(bad), time(23, 0))
+
+    def test_bad_value_falls_back_to_custom_default(self):
+        custom = time(2, 0)
+        self.assertEqual(scheduler._parse_cutoff_time("not-a-time", default=custom), custom)
+        self.assertEqual(scheduler._parse_cutoff_time(None, default=custom), custom)
 
 
 if __name__ == "__main__":
