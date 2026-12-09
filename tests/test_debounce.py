@@ -964,7 +964,7 @@ class StopScheduleTests(unittest.TestCase):
     def test_scheduled_apply_skipped_when_stopped(self):
         self.sched._enabled = False
         self.sched.last_result = None
-        result = self.sched._apply()
+        result = asyncio.run(self.sched._apply())
         self.assertEqual(result, {"skipped": "stopped"})
 
     def test_stop_button_saves_disabled_and_start_saves_enabled(self):

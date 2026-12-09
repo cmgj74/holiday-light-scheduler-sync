@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 from .compiler import (
     active_holiday,
     holidays_from_library,
+    plan_wled_effect_no_segments,
     load_palette_stops,
     plan_look,
     plan_season_palette,
@@ -35,7 +36,6 @@ from .compiler import (
     SEASON_PALETTE_FX,
     SEASON_PALETTE_SPEED,
     SEASON_PALETTE_INTENSITY,
-    _payload_from_updates,
 )
 from .const import (
     CONF_CUTOFF_TIME,
@@ -122,22 +122,13 @@ def apply_palette_to_segments(seg: dict, options: dict) -> dict:
     return seg
 
 
-def _normalize_look_mode(look_mode) -> list[str]:
-    """Normalize look_mode to a list for multi-select awareness.
 
-    A string becomes a one-item list; a list is returned as-is.
-    This allows the mix logic to always iterate over enabled modes.
-    """
-    if isinstance(look_mode, str):
-        return [look_mode]
-    return look_mode or []
+def _selected_modes(options: dict) -> list[str]:
+    """Select the look mode(s) from options.
 
-
-def _selected_modes(options: dict[str, Any]) -> list[str]:
-    """Select the look modes from options, normalizing for multi-select.
-
-    A string becomes a one-item list; an empty/absent value falls back
-    to the default mode from DEFAULT_OPTIONS.
+    One selected mode uses that mode directly.
+    Several selected modes means mix, choosing only among the selected ones.
+    Returns a list; empty falls back to default.
     """
     raw = options.get(CONF_LOOK_MODE, DEFAULT_OPTIONS[CONF_LOOK_MODE])
     if isinstance(raw, str):
@@ -665,6 +656,7 @@ class HolidayLightScheduler:
             season = active["id"] if active else "normal"
             data["season"] = season
             options = self._options()
+            seg_updates = []
             look_modes = _selected_modes(options)
             rng = random.Random()
 
@@ -683,10 +675,14 @@ class HolidayLightScheduler:
                 palettes_opt = options.get(
                     CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
                 )
+                # Build effective mix bag from selected look modes
+                effective_modes = [m for m in look_modes if m in MIX_SUB_MODES]
+                # Use selected modes for mix; fall back to persisted bag if none selected
+                mix_bag = effective_modes if effective_modes else self._mix_bag
                 sub_mode = None
                 result = None
-                while self._mix_bag and result is None:
-                    sub_mode = self._rotate_mix_bag(self._mix_bag, rng)
+                while mix_bag and result is None:
+                    sub_mode = self._rotate_mix_bag(mix_bag, rng)
                     try:
                         if sub_mode == "static":
                             result = plan_static_colors(
@@ -768,30 +764,21 @@ class HolidayLightScheduler:
                 )
                 scored = planned.get("scored_candidates", []) or []
 
-                # WLED effect no segments: pick a favorite from coordinator's effects
-                if len(look_modes) == 1 and look_modes[0] == "wled_effect_no_segments":
-                    result = plan_wled_effect_no_segments(
-                        data.get("settings", {}),
-                        data.get("snapshot", {}),
-                        data.get("effects"),
-                        options=options,
-                    )
-                elif len(look_modes) == 1 and look_modes[0] == "variegated":
-                    # Shuffle bag: rotate through scored candidates so each apply
-                    # uses a different palette until all have been used, then
-                    # rebuild. Rebuild when the season, color pool, or custom
-                    # palette set changes.
-                    pool_hash = hashlib.sha256(
-                        json.dumps(planned.get("pool_colors", []), sort_keys=True).encode()
-                    ).hexdigest()[:16]
-                    custom_hash = hashlib.sha256(
-                        json.dumps(sorted(custom_ids.items()), sort_keys=True).encode()
-                    ).hexdigest()[:16]
-                    bag_key = (season, pool_hash, custom_hash)
-                    rebuild = (
-                        self._season_palette_bag_key != bag_key
-                        or not self._season_palette_bag
-                    )
+                # Shuffle bag: rotate through scored candidates so each apply
+                # uses a different palette until all have been used, then
+                # rebuild. Rebuild when the season, color pool, or custom
+                # palette set changes.
+                pool_hash = hashlib.sha256(
+                    json.dumps(planned.get("pool_colors", []), sort_keys=True).encode()
+                ).hexdigest()[:16]
+                custom_hash = hashlib.sha256(
+                    json.dumps(sorted(custom_ids.items()), sort_keys=True).encode()
+                ).hexdigest()[:16]
+                bag_key = (season, pool_hash, custom_hash)
+                rebuild = (
+                    self._season_palette_bag_key != bag_key
+                    or not self._season_palette_bag
+                )
                 if rebuild:
                     last_used = self._season_palette_last_used.get(season)
                     indices = list(range(len(scored)))
@@ -806,7 +793,6 @@ class HolidayLightScheduler:
                             break
                     self._season_palette_bag = [str(i) for i in indices]
                     self._season_palette_bag_key = bag_key
-                # Continue to chosen_index resolution
 
                 chosen_index = None
                 while self._season_palette_bag:
@@ -860,6 +846,13 @@ class HolidayLightScheduler:
                     "payloads": planned.get("payloads", []),
                     "prepare": planned.get("prepare"),
                 }
+            elif len(look_modes) == 1 and look_modes[0] == "wled_effect_no_segments":
+                result = plan_wled_effect_no_segments(
+                    data.get("settings", {}),
+                    data.get("snapshot", {}),
+                    data.get("effects"),
+                    options=options,
+                )
             elif len(look_modes) == 1 and look_modes[0] == "variegated":
                 result = plan_variegated_colors(
                     data.get("settings", {}),

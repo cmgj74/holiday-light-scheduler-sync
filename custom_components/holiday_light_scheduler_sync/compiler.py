@@ -2220,6 +2220,61 @@ def plan_season_palette(
         "prepare": prepare,
         "snapshot": snapshot,
     }
+def plan_wled_effect_no_segments(
+    settings: dict | None,
+    snapshot: dict,
+    effects: list[str] | None,
+    *,
+    options: dict | None = None,
+) -> dict:
+    """Pick a favorite WLED effect and return a WLED payload.
+
+    Uses the effect names already available from the coordinator
+    (data["effects"]). Selects one at random and builds a solid-color
+    payload that applies it without segment partitioning — the effect
+    name is passed as the "effect" parameter in the JSON/state request.
+
+    Returns a dict shaped like other planners.
+    """
+    options = options or {}
+    effects = effects or []
+    # Filter out empty strings and pick one at random
+    valid_effects = [e for e in effects if isinstance(e, str) and e.strip()]
+    if not valid_effects:
+        # Fall back to plan_look with a minimal effects list
+        return plan_look(
+            settings,
+            {},
+            snapshot,
+            effects=[],
+            palettes=options.get("static_colors_palettes", []),
+            fxdata=options.get("fxdata", []),
+            options=options,
+        )
+    import random as _random
+    effect_name = _random.choice(valid_effects)
+    # WLED JSON/state effect payload
+    payload = {
+        "on": True,
+        "bri": int(options.get("brightness", 255)),
+        "seg": [
+            {
+                "id": 0,
+                "fx": 0,  # solid / no effect
+                "col": [255, 255, 255],  # white — effect overrides via WLED UI
+                "ss": 0,
+            }
+        ],
+        "effect": effect_name,
+    }
+    return {
+        "season": snapshot.get("info", {}).get("id", "normal"),
+        "mode": "wled_effect_no_segments",
+        "summary": f"wled effect: {effect_name}",
+        "payload": payload,
+        "snapshot": snapshot,
+        "payloads": [payload],
+    }
 
 
 # Pause between the prepare request and the color payloads. WLED applies a
