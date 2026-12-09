@@ -16,6 +16,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from custom_components.holiday_light_scheduler_sync.const import CONF_LOOK_MODE
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -273,19 +275,25 @@ class MixLazinessTests(unittest.TestCase):
     def test_0_mode_validation_error(self):
         """0 modes selected should use random fallback."""
         sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
-        result = plan_apply(sch, None, None, None, "christmas", {}, options={"look_mode": "random"})
+        sch.entry = MagicMock()
+        sch.entry.options = {CONF_LOOK_MODE: "random"}
+        result = plan_apply(sch, None, None, None, "christmas", {})
         self.assertIn("mode", result)
 
     def test_1_mode_standard_behavior(self):
         """1 mode selected should use that mode normally, not mix."""
         sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
-        result = plan_apply(sch, None, None, None, "christmas", {"season_palette"}, options={"look_mode": "season_palette"})
+        sch.entry = MagicMock()
+        sch.entry.options = {CONF_LOOK_MODE: "season_palette"}
+        result = plan_apply(sch, None, None, None, "christmas", {"season_palette"})
         self.assertEqual(result["mode"], "season_palette")
 
     def test_2_modes_implicit_mix(self):
         """2 modes selected should trigger implicit mix behavior."""
         sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
-        result = plan_apply(sch, None, None, None, "christmas", {"season_palette", "random"}, options={"look_mode": ["season_palette", "random"]})
+        sch.entry = MagicMock()
+        sch.entry.options = {CONF_LOOK_MODE: ["season_palette", "random"]}
+        result = plan_apply(sch, None, None, None, "christmas", {"season_palette", "random"})
         self.assertIn("mode", result)
 class PerLedCopyPathTests(unittest.TestCase):
     """Per-LED hosts become copy hosts ONLY in season_palette mode."""
