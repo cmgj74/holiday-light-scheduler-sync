@@ -171,7 +171,7 @@ class MixShuffleBagTests(unittest.TestCase):
 
     def test_mix_sub_modes_list(self):
         self.assertEqual(
-            MIX_SUB_MODES, ["season_palette", "static", "variegated", "off"]
+            MIX_SUB_MODES, ["static", "variegated", "random", "season_palette"]
         )
 
 

@@ -32,12 +32,21 @@ import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
-from const import (
-    CONF_SEASON_PALETTE_INTENSITY,
-    CONF_SEASON_PALETTE_SPEED,
-    CONF_STATIC_COLORS_PAL,
-    DEFAULT_OPTIONS,
-)
+# Package-relative import (Home Assistant); fall back to bare import for standalone
+try:
+    from .const import (
+        CONF_SEASON_PALETTE_INTENSITY,
+        CONF_SEASON_PALETTE_SPEED,
+        CONF_STATIC_COLORS_PAL,
+        DEFAULT_OPTIONS,
+    )
+except ImportError:  # standalone script
+    from const import (
+        CONF_SEASON_PALETTE_INTENSITY,
+        CONF_SEASON_PALETTE_SPEED,
+        CONF_STATIC_COLORS_PAL,
+        DEFAULT_OPTIONS,
+    )
 
 _LOGGER = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------

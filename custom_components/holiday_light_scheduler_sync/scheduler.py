@@ -69,7 +69,7 @@ _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
 
 # Mix mode rotates through these sub-modes, one per apply cycle, without
 # repeating until all have been used. "off" darkens the strip.
-MIX_SUB_MODES = ["static", "variegated", "off"]
+MIX_SUB_MODES = ["static", "variegated", "random", "season_palette"]
 
 
 def _parse_cutoff_time(value: Any, default: time = time(23, 0)) -> time:
