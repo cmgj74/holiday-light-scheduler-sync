@@ -15,6 +15,7 @@ from .const import (
     CONF_ENABLED,
     CONF_FESTIVE_MIX,
     CONF_FESTIVE_ONLY,
+    CONF_LOOK_MODE,
     DOMAIN,
     PLATFORMS,
 )
@@ -50,6 +51,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hour = int(migrated.pop(CONF_CUTOFF_HOUR, 23))
         minute = int(migrated.pop(CONF_CUTOFF_MINUTE, 0))
         migrated[CONF_CUTOFF_TIME] = f"{hour:02d}:{minute:02d}:00"
+        hass.config_entries.async_update_entry(entry, options=migrated)
+
+    # Migrate legacy look_mode: "mix" to the new multi-select format.
+    # Existing entries with look_mode: "mix" should be migrated to select all four modes.
+    if entry.options.get(CONF_LOOK_MODE) == "mix":
+        migrated = {**entry.options}
+        migrated[CONF_LOOK_MODE] = ["random", "static", "variegated", "season_palette"]
         hass.config_entries.async_update_entry(entry, options=migrated)
 
     scheduler = HolidayLightScheduler(hass, entry, coordinator)

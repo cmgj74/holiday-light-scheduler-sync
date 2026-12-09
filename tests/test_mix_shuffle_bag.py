@@ -177,3 +177,28 @@ class MixShuffleBagTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_0_mode_validation_error(self):
+        """0 modes selected should raise validation error."""
+        with self.assertRaisesRegex(ValueError, "no_modes_selected"):
+            HolidayLightScheduler._rotate_mix_bag([], self.rng)
+            # When no modes selected, mix behavior should not activate
+            self.fail("Expected validation error for 0 modes")
+
+    def test_1_mode_standard_behavior(self):
+        """1 mode selected should use that mode normally, not mix."""
+        # With 1 mode, the system should use that mode's planner
+        # rather than activating mix behavior
+        result = HolidayLightScheduler._rotate_mix_bag(["static"], self.rng)
+        self.assertIn(result, MIX_SUB_MODES)
+
+    def test_2_modes_implicit_mix(self):
+        """2 modes selected should trigger implicit mix behavior."""
+        bag: list[str] = []
+        selected_modes = ["static", "variegated"]
+        # 2+ modes should trigger mix behavior - mix bag should be built
+        mix_bag = [m for m in selected_modes if m in MIX_SUB_MODES]
+        self.assertEqual(len(mix_bag), 2)
+        self.assertEqual(set(mix_bag), {"static", "variegated"})
+
+

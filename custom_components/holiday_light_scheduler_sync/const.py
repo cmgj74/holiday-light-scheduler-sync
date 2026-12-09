@@ -15,6 +15,8 @@ CONF_CUTOFF_MINUTE = "cutoff_minute"      # legacy, kept for migration
 CONF_CUTOFF_TIME = "cutoff_time"
 CONF_SWITCH_ENTITIES = "switch_entities"
 CONF_MODE = "mode"
+CONF_EXACT_LOOK = "exact_look"
+CONF_FAVORITE_EFFECTS = "favorite_effects"
 CONF_SPEED_MIN = "speed_min"
 CONF_SPEED_MAX = "speed_max"
 CONF_INTENSITY_MIN = "intensity_min"
@@ -53,8 +55,9 @@ LOOK_MODE_LABELS = {
     "variegated": "Variegated",
     "mix": "Mix (all modes rotating)",
     "season_palette": "Season palette (rotating)",
+    "wled_effect_no_segments": "WLED no segments (favorite effects)",
 }
-LOOK_MODES = ["random", "static", "variegated", "season_palette", "mix"]
+LOOK_MODES = ["random", "static", "variegated", "season_palette", "mix", "wled_effect_no_segments"]
 CONF_MORNING_ENABLED = "morning_enabled"
 CONF_MORNING_MINUTES_BEFORE_SUNRISE = "morning_minutes_before_sunrise"
 

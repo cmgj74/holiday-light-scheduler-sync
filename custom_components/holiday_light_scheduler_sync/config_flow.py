@@ -207,24 +207,18 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
         
-        # Fetch favorite effects from WLED device
+        # Fetch favorite effects from WLED device / coordinator
         host = self.config_entry.data.get(CONF_HOST, "").strip()
         favorite_effects_options = []
         if host:
             try:
-                import aiohttp
-                session = async_get_clientsession(self.hass)
-                async with session.get(f"http://{host}/json/effects", timeout=5) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        effects = data.get("effects", [])
-                        favorite_effects_options = [
-                            selector.SelectOptionDict(value=e, label=e) for e in effects
-                        ]
-                    else:
-                        _LOGGER.warning("Could not fetch WLED effects: status %s", resp.status)
+                coordinator = self.hass.data[DOMAIN][self.config_entry.entry_id]["coordinator"]
+                effects = coordinator.data.get("effects", [])
+                favorite_effects_options = [
+                    selector.SelectOptionDict(value=e, label=e) for e in effects
+                ]
             except Exception as err:
-                _LOGGER.warning("Could not fetch WLED effects: %s", err)
+                _LOGGER.warning("Could not get WLED effects from coordinator: %s", err)
         # Keys conditionally omitted from the schema (entity selectors/effects/scenes
         # with no choices). Preserved on submit so HA's dropped-field behavior
         # doesn't wipe existing values. Always-present fields (mirror_hosts,
@@ -370,7 +364,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 CONF_FAVORITE_EFFECTS,
                 default=current.get(CONF_FAVORITE_EFFECTS, []),
                 description="Favorite WLED effects to rotate through (used by wled_effect_no_segments mode). Select one or more effects.",
-                condition={CONF_LOOK_MODE: "wled_effect_no_segments"},
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=favorite_effects_options if favorite_effects_options else [selector.SelectOptionDict(value="", label="Fetching effects from WLED device...")],
@@ -390,6 +383,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
         }
         # Optional entity multi-selects: only add if we have choices.
+        conditional_keys.add(CONF_FAVORITE_EFFECTS)
         if govee_entity_schema is not None:
             fields[vol.Optional(CONF_GOVEE_ENTITIES, default=selected)] = govee_entity_schema
             conditional_keys.add(CONF_GOVEE_ENTITIES)

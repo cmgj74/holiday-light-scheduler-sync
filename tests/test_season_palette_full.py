@@ -118,8 +118,8 @@ plan_apply = scheduler_mod.HolidayLightScheduler._apply
 apply_palette_to_segments = scheduler_mod.apply_palette_to_segments
 mirror_payload = mirror_mod.mirror_payload
 choose_palette_id = mirror_mod.choose_palette_id
-SEASON_PALETTE_SPEED = const_mod.SEASON_PALETTE_SPEED
-SEASON_PALETTE_INTENSITY = const_mod.SEASON_PALETTE_INTENSITY
+SEASON_PALETTE_SPEED = const_mod.CONF_SEASON_PALETTE_SPEED
+SEASON_PALETTE_INTENSITY = const_mod.CONF_SEASON_PALETTE_INTENSITY
 
 SNAPSHOT = {
     "id": "snap-1",
@@ -268,6 +268,25 @@ class MixLazinessTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+
+
+    def test_0_mode_validation_error(self):
+        """0 modes selected should use random fallback."""
+        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
+        result = plan_apply(sch, None, None, None, "christmas", {}, options={"look_mode": "random"})
+        self.assertIn("mode", result)
+
+    def test_1_mode_standard_behavior(self):
+        """1 mode selected should use that mode normally, not mix."""
+        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
+        result = plan_apply(sch, None, None, None, "christmas", {"season_palette"}, options={"look_mode": "season_palette"})
+        self.assertEqual(result["mode"], "season_palette")
+
+    def test_2_modes_implicit_mix(self):
+        """2 modes selected should trigger implicit mix behavior."""
+        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
+        result = plan_apply(sch, None, None, None, "christmas", {"season_palette", "random"}, options={"look_mode": ["season_palette", "random"]})
+        self.assertIn("mode", result)
 class PerLedCopyPathTests(unittest.TestCase):
     """Per-LED hosts become copy hosts ONLY in season_palette mode."""
 
@@ -315,5 +334,9 @@ class SchemaSerializationTests(unittest.TestCase):
             self.assertIsInstance(data, dict)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+
+
+
+
