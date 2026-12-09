@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import random
@@ -31,6 +32,10 @@ from .compiler import (
     ensure_festive_mix,
     MAX_LEDS_PER_PAYLOAD,
     PREPARE_SETTLE_SECONDS,
+    SEASON_PALETTE_FX,
+    SEASON_PALETTE_SPEED,
+    SEASON_PALETTE_INTENSITY,
+    _payload_from_updates,
 )
 from .const import (
     CONF_CUTOFF_TIME,
@@ -64,7 +69,7 @@ _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
 
 # Mix mode rotates through these sub-modes, one per apply cycle, without
 # repeating until all have been used. "off" darkens the strip.
-MIX_SUB_MODES = ["season_palette", "static", "variegated", "off"]
+MIX_SUB_MODES = ["static", "variegated", "off"]
 
 
 def _parse_cutoff_time(value: Any, default: time = time(23, 0)) -> time:
@@ -117,6 +122,10 @@ class HolidayLightScheduler:
         # Mix mode shuffle bag: rotated sub-modes, persisted across applies so
         # the mix doesn't repeat a sub-mode until all have been used.
         self._mix_bag: list[str] = []
+        # Season palette shuffle bag: rotated scored palette candidates, one
+        # per season_palette apply, rebuilt when season/colors/library change.
+        self._season_palette_bag: list[str] = []
+        self._season_palette_bag_key: tuple | None = None
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -188,6 +197,12 @@ class HolidayLightScheduler:
         bag = data.get("mix_bag", [])
         if isinstance(bag, list):
             self._mix_bag = [str(b) for b in bag if b in MIX_SUB_MODES]
+        season_bag = data.get("season_palette_bag", [])
+        if isinstance(season_bag, list):
+            self._season_palette_bag = [str(b) for b in season_bag]
+        season_bag_key = data.get("season_palette_bag_key")
+        if isinstance(season_bag_key, list) and len(season_bag_key) == 2:
+            self._season_palette_bag_key = (season_bag_key[0], season_bag_key[1])
 
     def _cancel_look_timer(self) -> None:
         """Cancel the pending look timer. Every reschedule goes through here,
@@ -605,15 +620,7 @@ class HolidayLightScheduler:
                 while self._mix_bag and result is None:
                     sub_mode = self._rotate_mix_bag(self._mix_bag, rng)
                     try:
-                        if sub_mode == "season_palette":
-                            result = plan_season_palette(
-                                data.get("settings", {}),
-                                data.get("snapshot", {}),
-                                season,
-                                palettes_opt,
-                                options=options,
-                            )
-                        elif sub_mode == "static":
+                        if sub_mode == "static":
                             result = plan_static_colors(
                                 data.get("settings", {}),
                                 data.get("snapshot", {}),
@@ -644,6 +651,22 @@ class HolidayLightScheduler:
                         result["sub_mode"] = sub_mode
                     except Exception:
                         result = None
+                if result is not None:
+                    # Report mode as "mix" (not the sub-planner's mode) so the
+                    # sensor and apply event show mix → sub_mode. Tag which
+                    # sub-mode ran so logs and the event can tell them apart.
+                    result["mode"] = "mix"
+                    result["sub_mode"] = sub_mode
+                    if sub_mode == "static":
+                        result["summary"] = (
+                            "mix → static colors: "
+                            f"{result.get('season', '')}"
+                        )
+                    elif sub_mode == "variegated":
+                        result["summary"] = (
+                            "mix → variegated colors: "
+                            f"{result.get('season', '')}"
+                        )
                 if result is None:
                     # All sub-modes failed this cycle; fall back to random.
                     result = plan_look(
@@ -656,15 +679,80 @@ class HolidayLightScheduler:
                         options=options,
                         custom_palette_ids=data.get("custom_palette_ids", {}),
                     )
+                    result["mode"] = "mix"
                     result["sub_mode"] = "random"
             elif look_mode == "season_palette":
-                result = plan_season_palette(
+                # Season palette mode: fx:34 solid-palette WLED plan with
+                # scored candidates rotated through a shuffle bag, per-host
+                # palette ID resolution. Custom ★ palettes resolve on main
+                # only — skipped if not installed on main, never uploaded.
+                palettes_opt = options.get(
+                    CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
+                )
+                custom_ids = data.get("custom_palette_ids", {})
+                planned = plan_season_palette(
                     data.get("settings", {}),
                     data.get("snapshot", {}),
                     season,
-                    options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]),
+                    palettes_opt,
                     options=options,
+                    custom_palette_ids=custom_ids,
                 )
+                scored = planned.get("scored_candidates", []) or []
+
+                # Shuffle bag: rotate through scored candidates so each apply
+                # uses a different palette until all have been used, then
+                # rebuild. Rebuild when the season, color pool, or custom
+                # palette set changes.
+                pool_hash = hashlib.sha256(
+                    json.dumps(planned.get("pool_colors", []), sort_keys=True).encode()
+                ).hexdigest()[:16]
+                custom_hash = hashlib.sha256(
+                    json.dumps(sorted(custom_ids.items()), sort_keys=True).encode()
+                ).hexdigest()[:16]
+                bag_key = (season, pool_hash, custom_hash)
+                if (
+                    self._season_palette_bag_key != bag_key
+                    or not self._season_palette_bag
+                ):
+                    self._season_palette_bag = list(range(len(scored)))
+                    rng.shuffle(self._season_palette_bag)
+                    self._season_palette_bag_key = bag_key
+
+                chosen_index = None
+                while self._season_palette_bag:
+                    chosen_index = self._season_palette_bag.pop(0)
+                    if 0 <= chosen_index < len(scored):
+                        break
+                    chosen_index = None
+
+                if chosen_index is None or not scored:
+                    chosen_palette_label = season
+                    chosen_summary = f"season palette: {season} (fallback)"
+                else:
+                    chosen_name, _chosen_score = scored[chosen_index]
+                    chosen_palette_label = chosen_name
+                    chosen_summary = f"season palette: {chosen_name}"
+
+                result = {
+                    "mode": "season_palette",
+                    "sub_mode": None,
+                    "season": season,
+                    "summary": chosen_summary,
+                    "palette_label": chosen_palette_label,
+                    "palette_name": chosen_palette_label,
+                    "scored_candidates": scored,
+                    "pool_colors": planned.get("pool_colors", []),
+                    "colors": planned.get("colors", []),
+                    "fx": SEASON_PALETTE_FX,
+                    "speed": SEASON_PALETTE_SPEED,
+                    "intensity": SEASON_PALETTE_INTENSITY,
+                    "palette_id": 0,
+                    "snapshot": planned.get("snapshot", {}),
+                    "payload": planned.get("payload"),
+                    "payloads": planned.get("payloads", []),
+                    "prepare": planned.get("prepare"),
+                }
             elif look_mode == "variegated":
                 result = plan_variegated_colors(
                     data.get("settings", {}),
@@ -714,9 +802,11 @@ class HolidayLightScheduler:
                 {
                     "summary": result["summary"],
                     "mode": result["mode"],
+                    "sub_mode": result.get("sub_mode"),
                     "season": result["season"],
                     "host": self.coordinator.host,
-                    "static_colors": result.get("mode") in ("static_colors", "variegated_colors"),
+                    "static_colors": result.get("mode") in ("static_colors", "variegated_colors")
+                    or result.get("sub_mode") in ("static", "variegated"),
                     "colors": result.get("colors", []),
                 },
             )
@@ -725,7 +815,7 @@ class HolidayLightScheduler:
             # frozen) state and overwrite the secondary, so the first apply
             # after a preset change goes dark and the second apply succeeds.
             await asyncio.sleep(0.5)
-            await self._mirror(data)
+            await self._mirror(data, result)
             _LOGGER.info("Applied look: %s [%s]", result["summary"], result["mode"])
             # Persist the mix shuffle bag so rotation survives HA restarts.
             store = getattr(self, "_store", None)
@@ -738,13 +828,24 @@ class HolidayLightScheduler:
             self._last_apply_time = dt_util.now()
             return result
 
-    async def _mirror(self, data: dict[str, Any]) -> None:
+    async def _mirror(self, data: dict[str, Any], result: dict[str, Any] | None = None) -> None:
         load_palette_stops(data.get("library", {}))
         options = self._options()
+        # When mix lands on season_palette, per-LED hosts are overridden for
+        # this apply only: they get the same main palette payload as every
+        # other host instead of a per-LED repaint.
+        override_per_led = (
+            result is not None
+            and result.get("mode") == "mix"
+            and result.get("sub_mode") == "season_palette"
+        )
         hosts = normalise_hosts(
             list(options.get(CONF_MIRROR_HOSTS, []))
             + [
-                {"host": h["host"], "mode": "per_led"}
+                {
+                    "host": h["host"],
+                    "mode": "per_led" if not override_per_led else "copy",
+                }
                 for h in options.get(CONF_PER_LED_HOSTS, [])
             ]
         )

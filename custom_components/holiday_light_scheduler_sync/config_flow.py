@@ -36,6 +36,7 @@ from .const import (
     CONF_LIBRARY_SOURCE,
     CONF_LIBRARY_URL,
     CONF_LOOK_MODE,
+    LOOK_MODE_LABELS,
     LOOK_MODES,
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
@@ -238,6 +239,11 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 user_input[CONF_PER_LED_HOSTS] = [
                     {"host": h, "mode": "per_led"} for h in per_led_selected
                 ]
+
+            # When season_palette is the look mode, per-LED hosts are overridden
+            # (ignored): season palettes apply full solid looks to all hosts.
+            if user_input.get(CONF_LOOK_MODE) == "season_palette":
+                user_input[CONF_PER_LED_HOSTS] = []
             # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
             # Normalize any color-name strings (from defaults or older stored config) to RGB triplets
@@ -330,8 +336,16 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 CONF_LOOK_MODE,
                 default=current[CONF_LOOK_MODE],
-                description="How looks are applied to your lights: random (library effects), static (solid palette colors, WLED only), variegated (mixed palette colors per LED, WLED only), mix (rotates through random, static, variegated, and season palette each cycle), or season_palette (rotating palettes matched to the current season).",
-            ): vol.In([*LOOK_MODES]),
+                description="How looks are applied to your lights: Random (library effects), Static (solid palette colors, WLED only), Variegated (mixed palette colors per LED, WLED only), Mix (rotates through Random, Static, Variegated, and Season palette each cycle), or Season palette (rotating palettes matched to the current season).",
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value=m, label=LOOK_MODE_LABELS[m])
+                        for m in LOOK_MODES
+                    ],
+                    mode="dropdown",
+                )
+            ),
             vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
             vol.Required(CONF_HUE_AUTO, default=current[CONF_HUE_AUTO]): bool,

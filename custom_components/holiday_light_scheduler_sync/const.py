@@ -43,10 +43,16 @@ CONF_ENABLED = "enabled"
 CONF_LOOK_MODE = "look_mode"
 CONF_STATIC_COLORS_PAL = "static_colors_palettes"
 
-# All supported look modes: random, static, variegated, mix (which itself
-# shuffles random/static/variegated/season_palette), and season_palette.
-# Used for both the look-mode selector and the mix sub-mode shuffle bag.
-LOOK_MODES = ["random", "static", "variegated", "mix", "season_palette"]
+# All supported look modes: random, static, variegated, mix, and season_palette.
+# Human-readable labels shown in the UI selector (keyed by the LOOK_MODES value).
+LOOK_MODE_LABELS = {
+    "random": "Random",
+    "static": "Static",
+    "variegated": "Variegated",
+    "mix": "Mix (all modes rotating)",
+    "season_palette": "Season palette (rotating)",
+}
+LOOK_MODES = ["random", "static", "variegated", "season_palette", "mix"]
 CONF_MORNING_ENABLED = "morning_enabled"
 CONF_MORNING_MINUTES_BEFORE_SUNRISE = "morning_minutes_before_sunrise"
 

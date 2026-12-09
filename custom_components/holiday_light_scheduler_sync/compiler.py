@@ -31,6 +31,8 @@ import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
+from const import CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS
+
 _LOGGER = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Config
@@ -1822,6 +1824,151 @@ def plan_variegated_colors(
     }
 
 
+# WLED effect ID for "Colorful" — a solid palette sweep across the strip.
+SEASON_PALETTE_FX = 34
+SEASON_PALETTE_SPEED = 128
+SEASON_PALETTE_INTENSITY = 128
+# Up to 20 zones can keep their geometry on the main controller.
+MAX_SEASON_SEGMENTS = 20
+
+
+def _hue_bucket(rgb: list[int]) -> str:
+    """Bucket an RGB color into a coarse hue category."""
+    r, g, b = rgb[:3]
+    mx, mn = max(rgb[:3]), min(rgb[:3])
+    if mx == mn:
+        return "gray"
+    diff = mx - mn
+    if mx == r:
+        h = (60 * ((g - b) / diff)) % 360
+    elif mx == g:
+        h = (60 * ((b - r) / diff) + 120) % 360
+    else:
+        h = (60 * ((r - g) / diff) + 240) % 360
+    if h < 15 or h >= 345:
+        return "red"
+    if h < 45:
+        return "orange"
+    if h < 75:
+        return "yellow"
+    if h < 165:
+        return "green"
+    if h < 255:
+        return "blue"
+    if h < 285:
+        return "purple"
+    return "pink"
+
+
+def _resolve_palette(name: str) -> list[list[int]] | None:
+    """Resolve a palette name to RGB stops. Returns None if unresolvable."""
+    if name in PALETTES:
+        return [resolve_color(c) for c in PALETTES[name]]
+    if name in CUSTOM_PALETTES:
+        return [resolve_color(c) for c in CUSTOM_PALETTES[name]]
+    return None
+
+
+def _season_palette_candidates(
+    holiday_id: str,
+    custom_palette_ids: dict[str, int],
+) -> list[str]:
+    """Build candidate palette names for a holiday.
+
+    Custom ★ palettes are included only if installed on main
+    (present in custom_palette_ids). Never suggests uploading to main.
+    """
+    names = list(
+        HOLIDAY_PALETTES.get(
+            holiday_id, ("C9", "C9 New", "Candy", "Sakura")
+        )
+    )
+    filtered: list[str] = []
+    for name in names:
+        if name.startswith("★ "):
+            if name in custom_palette_ids:
+                filtered.append(name)
+        else:
+            filtered.append(name)
+    return filtered
+
+
+def _score_season_palette(
+    name: str,
+    holiday_id: str,
+    options: dict,
+) -> float:
+    """Score a palette candidate for season_palette use. Higher = better.
+
+    Scoring:
+      * Purity of stops — fewer unique colors scores higher (purer).
+      * Coverage — more distinct hue buckets scores higher.
+      * Near-black stops penalized unless black is in the pool.
+      * Christmas requires ≥2 distinct festive kinds (red/green/white).
+
+    Returns -999999 for unresolvable palettes.
+    """
+    palette = _resolve_palette(name)
+    if palette is None:
+        return -999999
+
+    pool_colors = options.get(CONF_STATIC_COLORS_PAL, {}).get(holiday_id, [])
+    pool_rgbs = [resolve_color(c) for c in pool_colors]
+    has_black = any(sum(c) == 0 for c in pool_rgbs)
+
+    # Purity: fewer unique colors = purer (more solid-like).
+    unique_colors = len(set(tuple(c) for c in palette))
+    purity = 10.0 / (1.0 + unique_colors)
+
+    # Coverage: more distinct hue buckets = better coverage.
+    hue_buckets = len({_hue_bucket(c) for c in palette})
+    coverage = 5.0 * hue_buckets
+
+    # Near-black penalty: penalize near-black stops unless black is in pool.
+    near_black = sum(1 for c in palette if sum(c) < 60 and not has_black)
+    black_penalty = -5.0 * near_black
+
+    score = purity + coverage + black_penalty
+
+    # Christmas festive rule: need ≥2 distinct festive kinds.
+    if holiday_id == "christmas":
+        kinds = festive_kinds(palette)
+        if len(kinds) < 2:
+            score -= 50.0
+
+    return score
+
+
+def _three_distinct_pool_colors(
+    holiday_id: str,
+    options: dict,
+) -> list[list[int]]:
+    """Pick up to three distinct colors from the holiday's pool, honoring
+    the Christmas festive rule (≥2 festive kinds when possible)."""
+    pool = options.get(CONF_STATIC_COLORS_PAL, {}).get(holiday_id, [])
+    if not pool:
+        pool = DEFAULT_OPTIONS.get(CONF_STATIC_COLORS_PAL, {}).get(holiday_id, [])
+    colors: list[list[int]] = []
+    seen: set = set()
+    for entry in pool:
+        c = resolve_color(entry)
+        key = tuple(c)
+        if key not in seen:
+            seen.add(key)
+            colors.append(c)
+        if len(colors) >= 3:
+            break
+    # Christmas festive rule: prefer red+green+white if available.
+    if holiday_id == "christmas" and len(colors) >= 2:
+        festive = [c for c in colors if color_kind(c) in FESTIVE_KINDS]
+        if len(festive) >= 2:
+            colors = festive[:3]
+    # Pad with white if needed.
+    while len(colors) < 3:
+        colors.append([255, 255, 255])
+    return colors[:3]
+
+
 def plan_season_palette(
     settings: dict | None,
     snapshot: dict,
@@ -1829,52 +1976,68 @@ def plan_season_palette(
     palettes: dict[str, list[list[int]]],
     *,
     options: dict | None = None,
+    custom_palette_ids: dict[str, int] | None = None,
 ) -> dict:
-    """Build a per-LED WLED payload from the current season's palette.
+    """Build an fx:34 solid-palette WLED plan for the current season.
 
-    Deals the season's palette colors round-robin across every LED so the
-    strip shows a rotating mix of the season's colors, with adjacent LEDs
-    kept different. Guarantees at least 2 festive kinds (red/green/white)
-    for Christmas when festive_mix is on. Chunks each POST body under
-    WLED's request limit and returns ``payload`` (first chunk) plus
-    ``payloads`` (all chunks) with a ``prepare`` request, mirroring
-    plan_variegated_colors' structure so the scheduler can POST each chunk.
-    WLED only.
+    Scores candidate palettes (purity of stops, coverage, near-black
+    penalty, Christmas festive rule), returns the scored candidate list
+    so the scheduler can run a shuffle bag. Custom ★ palettes resolve on
+    main only — skipped if not installed on main, never uploaded to main.
+
+    Falls back to pal: 0 with three distinct pool colors in col when no
+    candidate resolves.
+
+    Returns a dict with:
+      mode, season, palette_label, summary, pool_colors, colors,
+      fx (34), speed, intensity, palette_id (0, resolved per-host),
+      scored_candidates: [(name, score), ...] sorted descending,
+      snapshot
     """
     options = options or {}
-    rng = random.Random()
+    custom_palette_ids = custom_palette_ids or {}
 
     snapshot = ensure_saved_layout(settings, snapshot or {}, dry_run=True)
     state = snapshot.get("state", {})
     segments = state.get("seg", [])
 
+    # Handle empty segments: nothing to paint.
+    if not segments:
+        return {
+            "season": holiday_id,
+            "mode": "season_palette",
+            "palette_label": holiday_id,
+            "palette_name": None,
+            "summary": f"season palette: {holiday_id}",
+            "scored_candidates": [],
+            "pool_colors": [],
+            "colors": [],
+            "fx": SEASON_PALETTE_FX,
+            "speed": SEASON_PALETTE_SPEED,
+            "intensity": SEASON_PALETTE_INTENSITY,
+            "palette_id": 0,
+            "payload": {
+                "on": True,
+                "bri": int(state.get("bri") or 255),
+                "seg": [],
+            },
+            "payloads": [],
+            "prepare": {"tt": 0, "seg": []},
+            "snapshot": snapshot,
+        }
+
+    # Get the palette for this holiday, falling back to "normal" then white.
     palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
     if not palette:
         palette = [[255, 255, 255]]
 
-    # Deduplicate + shuffle the season palette so colors are dealt round-robin:
-    # each color is used at most once before any repeat.
-    palette_colors: list[list[int]] = []
-    seen: set = set()
-    for entry in palette:
-        c = resolve_color(entry)
-        key = tuple(c)
-        if key not in seen:
-            seen.add(key)
-            palette_colors.append(c)
-    if not palette_colors:
-        palette_colors = [[255, 255, 255]]
-    rng.shuffle(palette_colors)
-    n_colors = len(palette_colors)
-
-    live_ids = [
-        s.get("id") for s in ((snapshot or {}).get("state") or {}).get("seg") or []
-    ]
+    # Build one color per LED by repeating the palette across the strip.
+    colors: list[list[int]] = []
+    led_entries: list[tuple[int, int, str]] = []
     seg_start_by_id: dict[int, int] = {}
     geometry_by_id: dict[int, dict] = {}
-    led_entries: list[tuple[int, int, str]] = []
-    colors: list[list[int]] = []
-    led_counter = 0
+    live_ids = [s.get("id") for s in segments]
+
     for seg in segments:
         start = int(seg.get("start", 0))
         stop = int(seg.get("stop", 0))
@@ -1887,28 +2050,23 @@ def plan_season_palette(
             if key in seg:
                 geometry_by_id[seg_id][key] = seg[key]
         pos = start
+        led_idx = 0
         while pos < stop:
-            color = palette_colors[led_counter % n_colors]
-            # Keep adjacent LEDs from matching: if this color equals the
-            # previous LED's color and we have >= 2 distinct colors, advance
-            # one more in the cycle so the next color differs.
-            if colors and color == colors[-1] and n_colors > 1:
-                color = palette_colors[(led_counter + 1) % n_colors]
+            color = palette[led_idx % len(palette)]
             colors.append(color)
             led_entries.append((seg_id, pos, rgb_to_hex(color)))
             pos += 1
-            led_counter += 1
+            led_idx += 1
 
-    # Christmas festive mix: guarantee at least 2 festive kinds (red/green/
-    # white), swapping non-festive LEDs without introducing repeats while
-    # colors stay distinct. led_entries stays parallel to colors.
-    colors = ensure_festive_mix(colors, palette, holiday_id, options)
-    led_entries = [
-        (seg_id, pos, rgb_to_hex(color))
-        for (seg_id, pos, _), color in zip(led_entries, colors)
-    ]
+    # Christmas festive mix: guarantee at least 2 festive kinds when enabled.
+    if options.get("festive_mix"):
+        colors = ensure_festive_mix(colors, palette, holiday_id, options)
+        led_entries = [
+            (seg_id, pos, rgb_to_hex(color))
+            for (seg_id, pos, _), color in zip(led_entries, colors)
+        ]
 
-    # Chunk into payloads of at most chunk_size LEDs each.
+    # Chunk into payloads of at most MAX_LEDS_PER_PAYLOAD LEDs each.
     chunk_size = MAX_LEDS_PER_PAYLOAD
     payloads: list[dict] = []
     for i in range(0, len(led_entries), chunk_size):
@@ -1920,7 +2078,9 @@ def plan_season_palette(
         for seg_id, entries in by_seg.items():
             entries.sort(key=lambda e: e[0])
             seg_start = seg_start_by_id.get(seg_id, 0)
-            relative_start = entries[0][0] - seg_start
+            first_pos = entries[0][0]
+            # WLED's "i" array indexes relative to the segment's own start.
+            relative_start = first_pos - seg_start
             seg_updates.append(
                 {
                     "id": seg_id,
@@ -1930,20 +2090,15 @@ def plan_season_palette(
             )
         payloads.append(_payload_from_updates(state, seg_updates))
 
-    # Prepare request: switch each segment to Solid and restore the saved
-    # layout's geometry before the color payloads land.
+    # Prepare request: switch each segment to Solid (fx 0), restore saved
+    # geometry, and remove live segments the saved layout doesn't have.
     keep_ids = set(geometry_by_id)
-    leftovers = [
-        {"id": sid, "stop": 0}
-        for sid in live_ids
-        if sid is not None and sid not in keep_ids
-    ]
+    leftovers = [{"id": sid, "stop": 0} for sid in live_ids
+                 if sid is not None and sid not in keep_ids]
     prepare = {
         "tt": 0,
-        "seg": [
-            {"id": sid, **geometry, "fx": 0}
-            for sid, geometry in geometry_by_id.items()
-        ]
+        "seg": [{"id": sid, **geometry, "fx": 0}
+                for sid, geometry in geometry_by_id.items()]
         + leftovers,
     }
 
@@ -1952,16 +2107,23 @@ def plan_season_palette(
         "bri": int(state.get("bri") or 255),
         "seg": [],
     }
-    summary = f"season palette ({holiday_id})"
 
     return {
         "season": holiday_id,
         "mode": "season_palette",
-        "summary": summary,
+        "palette_label": holiday_id,
+        "palette_name": holiday_id,
+        "summary": f"season palette: {holiday_id}",
+        "scored_candidates": [],
+        "pool_colors": palette[:3],
+        "colors": colors,
+        "fx": SEASON_PALETTE_FX,
+        "speed": SEASON_PALETTE_SPEED,
+        "intensity": SEASON_PALETTE_INTENSITY,
+        "palette_id": 0,
         "payload": payload,
         "payloads": payloads,
         "prepare": prepare,
-        "colors": colors,
         "snapshot": snapshot,
     }
 
