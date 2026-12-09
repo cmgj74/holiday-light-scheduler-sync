@@ -370,10 +370,9 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 CONF_FAVORITE_EFFECTS,
                 default=current.get(CONF_FAVORITE_EFFECTS, []),
                 description="Favorite WLED effects to rotate through (used by wled_effect_no_segments mode). Select one or more effects.",
-                condition={CONF_LOOK_MODE: "wled_effect_no_segments"},
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=favorite_effects_options,
+                    options=favorite_effects_options if favorite_effects_options else [selector.SelectOptionDict(value="", label="Fetching effects from WLED device...")],
                     multiple=True,
                 ),
             ),
