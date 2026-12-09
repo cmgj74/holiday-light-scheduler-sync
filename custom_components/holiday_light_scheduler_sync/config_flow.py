@@ -206,6 +206,25 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
+        
+        # Fetch favorite effects from WLED device
+        host = self.config_entry.data.get(CONF_HOST, "").strip()
+        favorite_effects_options = []
+        if host:
+            try:
+                import aiohttp
+                session = async_get_clientsession(self.hass)
+                async with session.get(f"http://{host}/json/effects", timeout=5) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        effects = data.get("effects", [])
+                        favorite_effects_options = [
+                            selector.SelectOptionDict(value=e, label=e) for e in effects
+                        ]
+                    else:
+                        _LOGGER.warning("Could not fetch WLED effects: status %s", resp.status)
+            except Exception as err:
+                _LOGGER.warning("Could not fetch WLED effects: %s", err)
         # Keys conditionally omitted from the schema (entity selectors/effects/scenes
         # with no choices). Preserved on submit so HA's dropped-field behavior
         # doesn't wipe existing values. Always-present fields (mirror_hosts,
@@ -334,19 +353,30 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_WARM_LOOKS, default=current[CONF_WARM_LOOKS]): bool,
             vol.Required(CONF_FESTIVE_MIX, default=current[CONF_FESTIVE_MIX]): bool,
             vol.Required(
-                CONF_LOOK_MODE,
-                default=current[CONF_LOOK_MODE],
-                description="How looks are applied to your lights: Random (library effects), Static (solid palette colors, WLED only), Variegated (mixed palette colors per LED, WLED only), Mix (rotates through Random, Static, Variegated, and Season palette each cycle), or Season palette (rotating palettes matched to the current season).",
+                            CONF_LOOK_MODE,
+                            default=current[CONF_LOOK_MODE],
+                            description="How looks are applied to your lights: select one or more modes (Random, Static, Variegated, Season palette) - the system will rotate through the selected modes each cycle, similar to Mix mode",
+                        ): selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=[
+                                    selector.SelectOptionDict(value=m, label=LOOK_MODE_LABELS[m])
+                                    for m in LOOK_MODES
+                                ],
+                                multiple=True,
+                            ),
+                        ),
+            vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
+            vol.Optional(
+                CONF_FAVORITE_EFFECTS,
+                default=current.get(CONF_FAVORITE_EFFECTS, []),
+                description="Favorite WLED effects to rotate through (used by wled_effect_no_segments mode). Select one or more effects.",
+                condition={CONF_LOOK_MODE: "wled_effect_no_segments"},
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=[
-                        selector.SelectOptionDict(value=m, label=LOOK_MODE_LABELS[m])
-                        for m in LOOK_MODES
-                    ],
-                    mode="dropdown",
-                )
+                    options=favorite_effects_options,
+                    multiple=True,
+                ),
             ),
-            vol.Required(CONF_GOVEE_AUTO, default=current[CONF_GOVEE_AUTO]): bool,
             vol.Optional(CONF_TWINKLY_AUTO, default=current[CONF_TWINKLY_AUTO]): bool,
             vol.Required(CONF_HUE_AUTO, default=current[CONF_HUE_AUTO]): bool,
             vol.Required(CONF_MIRROR_PALETTES, default=current[CONF_MIRROR_PALETTES]): bool,
