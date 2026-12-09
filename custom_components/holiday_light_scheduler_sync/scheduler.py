@@ -126,6 +126,9 @@ class HolidayLightScheduler:
         # per season_palette apply, rebuilt when season/colors/library change.
         self._season_palette_bag: list[str] = []
         self._season_palette_bag_key: tuple | None = None
+        # Last palette label chosen per season, so the first entry of a new
+        # shuffle bag never repeats the previous season's last pick.
+        self._season_palette_last_used: dict[str, str] = {}
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -201,8 +204,17 @@ class HolidayLightScheduler:
         if isinstance(season_bag, list):
             self._season_palette_bag = [str(b) for b in season_bag]
         season_bag_key = data.get("season_palette_bag_key")
-        if isinstance(season_bag_key, list) and len(season_bag_key) == 2:
-            self._season_palette_bag_key = (season_bag_key[0], season_bag_key[1])
+        if isinstance(season_bag_key, list) and len(season_bag_key) == 3:
+            self._season_palette_bag_key = (
+                season_bag_key[0],
+                season_bag_key[1],
+                season_bag_key[2],
+            )
+        last_used = data.get("season_palette_last_used")
+        if isinstance(last_used, dict):
+            self._season_palette_last_used = {
+                str(k): str(v) for k, v in last_used.items()
+            }
 
     def _cancel_look_timer(self) -> None:
         """Cancel the pending look timer. Every reschedule goes through here,
@@ -711,28 +723,59 @@ class HolidayLightScheduler:
                     json.dumps(sorted(custom_ids.items()), sort_keys=True).encode()
                 ).hexdigest()[:16]
                 bag_key = (season, pool_hash, custom_hash)
-                if (
+                rebuild = (
                     self._season_palette_bag_key != bag_key
                     or not self._season_palette_bag
-                ):
-                    self._season_palette_bag = list(range(len(scored)))
-                    rng.shuffle(self._season_palette_bag)
+                )
+                if rebuild:
+                    last_used = self._season_palette_last_used.get(season)
+                    indices = list(range(len(scored)))
+                    # Shuffle until the first index doesn't point at the
+                    # last-used palette, so a fresh bag never repeats it.
+                    for _ in range(10):
+                        if not scored:
+                            break
+                        rng.shuffle(indices)
+                        first_name = scored[indices[0]][0]
+                        if first_name != last_used:
+                            break
+                    self._season_palette_bag = [str(i) for i in indices]
                     self._season_palette_bag_key = bag_key
 
                 chosen_index = None
                 while self._season_palette_bag:
-                    chosen_index = self._season_palette_bag.pop(0)
+                    chosen_index = int(self._season_palette_bag.pop(0))
                     if 0 <= chosen_index < len(scored):
                         break
                     chosen_index = None
 
+                # Resolve the chosen palette: label, pool colors, WLED palette id.
                 if chosen_index is None or not scored:
                     chosen_palette_label = season
                     chosen_summary = f"season palette: {season} (fallback)"
+                    resolved_palette_id = 0
+                    resolved_pool_colors: list[list[int]] = []
                 else:
-                    chosen_name, _chosen_score = scored[chosen_index]
+                    chosen_entry = scored[chosen_index]
+                    chosen_name = chosen_entry["name"]
                     chosen_palette_label = chosen_name
                     chosen_summary = f"season palette: {chosen_name}"
+                    resolved_palette_id = 0
+                    if chosen_name in custom_ids:
+                        resolved_palette_id = int(custom_ids[chosen_name])
+                    resolved_pool_colors = chosen_entry.get("pool_colors", [])
+                    self._season_palette_last_used[season] = chosen_palette_label
+
+                # Patch pal and col into each segment update so the chosen
+                # palette's id and its three pool colors are applied per segment.
+                seg_updates: list[dict] = []
+                for chunk in planned.get("payloads", []):
+                    for seg in chunk.get("seg", []):
+                        seg["pal"] = resolved_palette_id
+                        seg["col"] = [list(c) for c in resolved_pool_colors]
+                        seg["frz"] = False
+                        seg["tt"] = 0
+                        seg_updates.append(seg)
 
                 result = {
                     "mode": "season_palette",
@@ -742,12 +785,12 @@ class HolidayLightScheduler:
                     "palette_label": chosen_palette_label,
                     "palette_name": chosen_palette_label,
                     "scored_candidates": scored,
-                    "pool_colors": planned.get("pool_colors", []),
-                    "colors": planned.get("colors", []),
+                    "pool_colors": resolved_pool_colors,
+                    "colors": [c for seg in seg_updates for c in seg["col"]],
                     "fx": SEASON_PALETTE_FX,
-                    "speed": SEASON_PALETTE_SPEED,
-                    "intensity": SEASON_PALETTE_INTENSITY,
-                    "palette_id": 0,
+                    "speed": int(planned.get("speed", SEASON_PALETTE_SPEED)),
+                    "intensity": int(planned.get("intensity", SEASON_PALETTE_INTENSITY)),
+                    "palette_id": resolved_palette_id,
                     "snapshot": planned.get("snapshot", {}),
                     "payload": planned.get("payload"),
                     "payloads": planned.get("payloads", []),
@@ -823,6 +866,13 @@ class HolidayLightScheduler:
                 await store.async_save(
                     {
                         "mix_bag": list(self._mix_bag),
+                        "season_palette_bag": list(self._season_palette_bag),
+                        "season_palette_bag_key": list(self._season_palette_bag_key)
+                        if self._season_palette_bag_key is not None
+                        else None,
+                        "season_palette_last_used": dict(
+                            self._season_palette_last_used
+                        ),
                     }
                 )
             self._last_apply_time = dt_util.now()
@@ -836,8 +886,7 @@ class HolidayLightScheduler:
         # other host instead of a per-LED repaint.
         override_per_led = (
             result is not None
-            and result.get("mode") == "mix"
-            and result.get("sub_mode") == "season_palette"
+            and result.get("mode") == "season_palette"
         )
         hosts = normalise_hosts(
             list(options.get(CONF_MIRROR_HOSTS, []))

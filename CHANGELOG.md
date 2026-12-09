@@ -1,6 +1,15 @@
 # Changelog
 ||
-## 0.4.10||
+## 0.5.0||
+- Add: `season_palette` look mode fully implemented — `season_palette_score()` ranks palettes by closeness/coverage/festive rules, shuffle bag (no repeats until pool used up; first of new bag differs from last) persisted per season in `.storage`, `plan_season_palette()` writes `fx: 34`, `pal`, `col` (3 distinct pool colors), `frz: false`, `tt: 0` per segment with `pal: 0` fallback.
+- Add: `season_palette_speed` (0–255) and `season_palette_intensity` / "Intensity / Saturation" (0–255) number entities, default 128.
+- Fix: `mirror_payload()` `sx`/`ix` no longer coerce `0` to `128` (was `segment.get("sx") or 128`).
+- Fix: per-LED hosts treated as copy hosts in `season_palette` mode; recovery payload generalized for copy payload re-send.
+- Rework: mix mode chooses sub-mode first, calls only that planner; mix pool is LOOK_MODES without "mix"; persisted mode bag no immediate repeat; sub-mode reported in summary.
+- Wire `season_palette` branch into `_apply` so mode no longer falls through to random.
+- Strings: per-LED help text now says "ignored in season_palette mode"; added speed/intensity labels.
+- Release housekeeping: `manifest.json` version bumped to 0.5.0; changelog entry added.
+
 - Fix: WLED turn-off POSTs now run in parallel via `asyncio.gather`, so an unreachable host (e.g. .217 with its switch off) no longer delays turning off the others.
 - Fix: turn-off WLED POSTs now check response codes via `raise_for_status()`, so a non-2xx reply surfaces as a warning instead of being silently ignored.
 - Add: mix sub-modes now rotate through a shuffle bag (`season_palette`, `static`, `variegated`, `off`) — every sub-mode is used once per cycle without repeating until all have been used, persisted across applies via `mix_bag` in options data.

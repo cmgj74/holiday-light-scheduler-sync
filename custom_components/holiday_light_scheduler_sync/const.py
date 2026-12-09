@@ -42,6 +42,8 @@ CONF_LIBRARY_URL = "library_url"
 CONF_ENABLED = "enabled"
 CONF_LOOK_MODE = "look_mode"
 CONF_STATIC_COLORS_PAL = "static_colors_palettes"
+CONF_SEASON_PALETTE_SPEED = "season_palette_speed"
+CONF_SEASON_PALETTE_INTENSITY = "season_palette_intensity"
 
 # All supported look modes: random, static, variegated, mix, and season_palette.
 # Human-readable labels shown in the UI selector (keyed by the LOOK_MODES value).
@@ -115,6 +117,8 @@ DEFAULT_OPTIONS = {
         "cinco_de_mayo": ["red", "white", "green", "orange", "pink"],
         "normal": ["white", "warm_white", "cool_white"],
     },
+    CONF_SEASON_PALETTE_SPEED: 128,
+    CONF_SEASON_PALETTE_INTENSITY: 128,
     CONF_MORNING_ENABLED: False,
     CONF_MORNING_MINUTES_BEFORE_SUNRISE: 30,
 }

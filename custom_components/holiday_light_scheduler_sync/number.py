@@ -13,6 +13,8 @@ from .const import (
     CONF_INTENSITY_MIN,
     CONF_MAX_MINUTES,
     CONF_MIN_MINUTES,
+    CONF_SEASON_PALETTE_INTENSITY,
+    CONF_SEASON_PALETTE_SPEED,
     CONF_SPEED_MAX,
     CONF_SPEED_MIN,
     DEFAULT_OPTIONS,
@@ -27,6 +29,8 @@ NUMBERS = [
     (CONF_SPEED_MAX, "Speed maximum", 1, 255, 1),
     (CONF_INTENSITY_MIN, "Intensity minimum", 1, 255, 1),
     (CONF_INTENSITY_MAX, "Intensity maximum", 1, 255, 1),
+    (CONF_SEASON_PALETTE_SPEED, "Season palette speed", 0, 255, 1),
+    (CONF_SEASON_PALETTE_INTENSITY, "Intensity / Saturation", 0, 255, 1),
 ]
 
 

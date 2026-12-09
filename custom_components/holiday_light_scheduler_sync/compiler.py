@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 import random
 import sys
@@ -31,7 +32,12 @@ import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
-from const import CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS
+from const import (
+    CONF_SEASON_PALETTE_INTENSITY,
+    CONF_SEASON_PALETTE_SPEED,
+    CONF_STATIC_COLORS_PAL,
+    DEFAULT_OPTIONS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
@@ -393,6 +399,11 @@ def color_kind(color: list[int]) -> str:
     if b >= 140 and b >= r * 1.2 and b >= g * 1.1:
         return "blue"
     return "other"
+
+
+def color_distance(c1: list[int], c2: list[int]) -> float:
+    """Euclidean distance between two RGB colors (0 = identical, ~441 = max)."""
+    return math.sqrt(sum((int(a) - int(b)) ** 2 for a, b in zip(c1[:3], c2[:3])))
 
 
 def festive_kinds(colors: list[list[int]]) -> set[str]:
@@ -1869,6 +1880,62 @@ def _resolve_palette(name: str) -> list[list[int]] | None:
     return None
 
 
+def season_palette_score(
+    name: str,
+    pool: list[list[int]],
+    holiday_id: str,
+    options: dict,
+) -> float:
+    """Score a palette candidate for season_palette use. Higher = better.
+
+    Scoring:
+      * Closeness — palette stops near the holiday's pool colors score higher
+        (average min distance from each stop to its nearest pool color).
+      * Coverage — more distinct hue buckets among stops scores higher.
+      * Near-black stops penalized unless black is in the pool.
+      * Christmas requires >= 2 distinct festive kinds (red/green/white).
+
+    Only palettes resolvable via stops_for() are considered (built-ins always
+    resolve; ★ custom palettes resolve only if installed on main — callers
+    filter those out before scoring).
+
+    Returns -999999 for unresolvable palettes.
+    """
+    palette = stops_for(name)
+    if not palette:
+        return -999999
+
+    pool_rgbs = [resolve_color(c) for c in pool]
+    has_black = any(sum(c) == 0 for c in pool_rgbs)
+
+    # Closeness: average distance from each stop to its nearest pool color.
+    # Closer = higher score (negate distance).
+    if pool_rgbs:
+        closeness = -sum(
+            min(color_distance(stop, pool_c) for pool_c in pool_rgbs)
+            for stop in palette
+        ) / len(palette)
+    else:
+        closeness = 0.0
+
+    # Coverage: more distinct hue buckets = better spread.
+    coverage = 5.0 * len({_hue_bucket(c) for c in palette})
+
+    # Near-black penalty: penalize near-black stops unless black is in pool.
+    near_black = sum(1 for c in palette if sum(c) < 60 and not has_black)
+    black_penalty = -5.0 * near_black
+
+    score = closeness + coverage + black_penalty
+
+    # Christmas festive rule: need >= 2 distinct festive kinds.
+    if holiday_id == "christmas":
+        kinds = festive_kinds(palette)
+        if len(kinds) < 2:
+            score -= 50.0
+
+    return score
+
+
 def _season_palette_candidates(
     holiday_id: str,
     custom_palette_ids: dict[str, int],
@@ -1978,21 +2045,23 @@ def plan_season_palette(
     options: dict | None = None,
     custom_palette_ids: dict[str, int] | None = None,
 ) -> dict:
-    """Build an fx:34 solid-palette WLED plan for the current season.
+    """Build an fx:34 per-segment palette WLED plan for the current season.
 
-    Scores candidate palettes (purity of stops, coverage, near-black
-    penalty, Christmas festive rule), returns the scored candidate list
-    so the scheduler can run a shuffle bag. Custom ★ palettes resolve on
-    main only — skipped if not installed on main, never uploaded to main.
+    Scores candidate palettes via season_palette_score (closeness to the
+    holiday's stop colors, hue coverage, near-black penalty, Christmas
+    festive rule), returns scored_candidates sorted descending so the
+    scheduler can run its shuffle bag. Custom ★ palettes resolve on main
+    only — skipped if not installed on main, never uploaded to main.
 
-    Falls back to pal: 0 with three distinct pool colors in col when no
-    candidate resolves.
+    Per segment: fx=34, pal=<chosen palette WLED id or 0>, col=<3 pool
+    colors>, frz=false, tt=0 — keeping main's saved segment geometry.
+    Falls back to pal: 0 plus three pool colors when no candidate resolves.
 
-    Returns a dict with:
-      mode, season, palette_label, summary, pool_colors, colors,
-      fx (34), speed, intensity, palette_id (0, resolved per-host),
-      scored_candidates: [(name, score), ...] sorted descending,
-      snapshot
+    Returns a dict shaped like other planners, plus palette_label:
+      mode, season, palette_label, palette_name, summary,
+      pool_colors, colors, fx (34), speed, intensity, palette_id,
+      scored_candidates: [{name, label, score, pool_colors}] sorted desc,
+      payload, payloads, prepare, snapshot
     """
     options = options or {}
     custom_palette_ids = custom_palette_ids or {}
@@ -2026,73 +2095,83 @@ def plan_season_palette(
             "snapshot": snapshot,
         }
 
-    # Get the palette for this holiday, falling back to "normal" then white.
-    palette = palettes.get(holiday_id, palettes.get("normal", [[255, 255, 255]]))
-    if not palette:
-        palette = [[255, 255, 255]]
+    # Score every candidate palette for this holiday.
+    candidate_names = _season_palette_candidates(holiday_id, custom_palette_ids)
+    scored: list[dict] = []
+    for name in candidate_names:
+        pool = palettes.get(name, [])
+        score = season_palette_score(name, pool, holiday_id, options)
+        if score > -999999:
+            # Pick up to 3 distinct colors from this palette's own colors.
+            pool_colors: list[list[int]] = []
+            seen: set[tuple[int, int, int]] = set()
+            for c in pool:
+                key = (int(c[0]), int(c[1]), int(c[2]))
+                if key not in seen:
+                    seen.add(key)
+                    pool_colors.append(list(c))
+                if len(pool_colors) >= 3:
+                    break
+            # Pad with white if fewer than 3 distinct colors.
+            while len(pool_colors) < 3:
+                pool_colors.append([255, 255, 255])
+            scored.append({
+                "name": name,
+                "label": name,
+                "score": score,
+                "pool_colors": pool_colors,
+            })
+    scored.sort(key=lambda c: c["score"], reverse=True)
 
-    # Build one color per LED by repeating the palette across the strip.
-    colors: list[list[int]] = []
-    led_entries: list[tuple[int, int, str]] = []
-    seg_start_by_id: dict[int, int] = {}
+    # Default to the top-scored palette (scheduler may override via shuffle bag).
+    chosen = scored[0] if scored else None
+    palette_id = 0
+    pool_colors: list[list[int]] = []
+    if chosen:
+        pool_colors = chosen["pool_colors"]
+        if chosen["name"] in custom_palette_ids:
+            palette_id = int(custom_palette_ids[chosen["name"]])
+
+    # Pad pool_colors to exactly 3 entries.
+    while len(pool_colors) < 3:
+        pool_colors.append([255, 255, 255])
+    pool_colors = pool_colors[:3]
+
+    # Build segment-level updates: fx 34, pal, 3 pool colors in col,
+    # frz false, tt 0 — keeping main's saved segment geometry.
+    ordered = sorted(segments, key=lambda s: int(s.get("start", 0) or 0))
+    keep_ids = set()
     geometry_by_id: dict[int, dict] = {}
     live_ids = [s.get("id") for s in segments]
-
-    for seg in segments:
+    seg_updates: list[dict] = []
+    colors: list[list[int]] = []
+    for seg in ordered:
         start = int(seg.get("start", 0))
         stop = int(seg.get("stop", 0))
         if stop <= start:
             continue
         seg_id = seg.get("id", 0)
-        seg_start_by_id[seg_id] = start
-        geometry_by_id[seg_id] = {"start": start, "stop": stop}
+        keep_ids.add(seg_id)
+        geometry = {"start": start, "stop": stop}
         for key in ("grp", "spc"):
             if key in seg:
-                geometry_by_id[seg_id][key] = seg[key]
-        pos = start
-        led_idx = 0
-        while pos < stop:
-            color = palette[led_idx % len(palette)]
-            colors.append(color)
-            led_entries.append((seg_id, pos, rgb_to_hex(color)))
-            pos += 1
-            led_idx += 1
+                geometry[key] = seg[key]
+        geometry_by_id[seg_id] = geometry
+        seg_updates.append({
+            "id": seg_id,
+            "start": start,
+            "stop": stop,
+            "len": int(seg.get("len", 0) or 0),
+            "fx": SEASON_PALETTE_FX,
+            "pal": palette_id,
+            "frz": False,
+            "tt": 0,
+            "col": [list(c) for c in pool_colors],
+            "on": True,
+        })
+        colors.extend([list(c) for c in pool_colors])
 
-    # Christmas festive mix: guarantee at least 2 festive kinds when enabled.
-    if options.get("festive_mix"):
-        colors = ensure_festive_mix(colors, palette, holiday_id, options)
-        led_entries = [
-            (seg_id, pos, rgb_to_hex(color))
-            for (seg_id, pos, _), color in zip(led_entries, colors)
-        ]
-
-    # Chunk into payloads of at most MAX_LEDS_PER_PAYLOAD LEDs each.
-    chunk_size = MAX_LEDS_PER_PAYLOAD
-    payloads: list[dict] = []
-    for i in range(0, len(led_entries), chunk_size):
-        chunk = led_entries[i:i + chunk_size]
-        by_seg: dict[int, list[tuple[int, str]]] = {}
-        for seg_id, pos, hex_color in chunk:
-            by_seg.setdefault(seg_id, []).append((pos, hex_color))
-        seg_updates: list[dict] = []
-        for seg_id, entries in by_seg.items():
-            entries.sort(key=lambda e: e[0])
-            seg_start = seg_start_by_id.get(seg_id, 0)
-            first_pos = entries[0][0]
-            # WLED's "i" array indexes relative to the segment's own start.
-            relative_start = first_pos - seg_start
-            seg_updates.append(
-                {
-                    "id": seg_id,
-                    "i": [relative_start] + [c for _, c in entries],
-                    "on": True,
-                }
-            )
-        payloads.append(_payload_from_updates(state, seg_updates))
-
-    # Prepare request: switch each segment to Solid (fx 0), restore saved
-    # geometry, and remove live segments the saved layout doesn't have.
-    keep_ids = set(geometry_by_id)
+    # Prepare request: restore saved geometry per segment, drop leftovers.
     leftovers = [{"id": sid, "stop": 0} for sid in live_ids
                  if sid is not None and sid not in keep_ids]
     prepare = {
@@ -2102,25 +2181,25 @@ def plan_season_palette(
         + leftovers,
     }
 
-    payload = payloads[0] if payloads else {
-        "on": True,
-        "bri": int(state.get("bri") or 255),
-        "seg": [],
-    }
+    payload = _payload_from_updates(state, seg_updates)
+    payloads = [payload]
+
+    chosen_name = chosen["name"] if chosen else ""
+    summary = f"season palette ({chosen_name or 'none'})"
 
     return {
         "season": holiday_id,
         "mode": "season_palette",
-        "palette_label": holiday_id,
-        "palette_name": holiday_id,
-        "summary": f"season palette: {holiday_id}",
-        "scored_candidates": [],
-        "pool_colors": palette[:3],
+        "palette_label": chosen_name,
+        "palette_name": chosen_name,
+        "summary": summary,
+        "scored_candidates": scored,
+        "pool_colors": pool_colors,
         "colors": colors,
         "fx": SEASON_PALETTE_FX,
-        "speed": SEASON_PALETTE_SPEED,
-        "intensity": SEASON_PALETTE_INTENSITY,
-        "palette_id": 0,
+        "speed": int(options.get(CONF_SEASON_PALETTE_SPEED, SEASON_PALETTE_SPEED)),
+        "intensity": int(options.get(CONF_SEASON_PALETTE_INTENSITY, SEASON_PALETTE_INTENSITY)),
+        "palette_id": palette_id,
         "payload": payload,
         "payloads": payloads,
         "prepare": prepare,
