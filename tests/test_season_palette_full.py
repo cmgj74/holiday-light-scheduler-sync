@@ -104,12 +104,12 @@ def _load_submodule(name: str):
     return mod
 
 
-compiler_mod = _load_submodule("const")
-const_mod = _load_submodule("compiler")
+compiler_mod = _load_submodule("compiler")
+const_mod = _load_submodule("const")
 scheduler_mod = _load_submodule("scheduler")
 mirror_mod = _load_submodule("mirror")
 
-plan_season_palette = const_mod.plan_season_palette
+plan_season_palette = compiler_mod.plan_season_palette
 season_palette_score = compiler_mod.season_palette_score
 color_distance = compiler_mod.color_distance
 HolidayLightScheduler = scheduler_mod.HolidayLightScheduler

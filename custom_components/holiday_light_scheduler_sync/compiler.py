@@ -40,7 +40,13 @@ try:
         CONF_STATIC_COLORS_PAL,
         DEFAULT_OPTIONS,
     )
-except ImportError:  # standalone script
+except ImportError:
+    # standalone script: add parent dir to path and retry
+    import sys
+    from pathlib import Path
+    _here = Path(__file__).resolve().parent
+    if str(_here) not in sys.path:
+        sys.path.insert(0, str(_here))
     from const import (
         CONF_SEASON_PALETTE_INTENSITY,
         CONF_SEASON_PALETTE_SPEED,
