@@ -92,6 +92,35 @@ def _parse_cutoff_time(value: Any, default: time = time(23, 0)) -> time:
         return default
 
 
+
+
+def apply_palette_to_segments(seg: dict, options: dict) -> dict:
+    """Apply the chosen season palette's id and three pool colors to a segment.
+
+    Sets pal, col (exactly 3 colors, padded with black if needed), frz, tt,
+    and sx/ix from options — preserving 0 values (not defaulting to 128).
+
+    Returns the modified segment dict.
+    """
+    from .const import CONF_SEASON_PALETTE_SPEED, CONF_SEASON_PALETTE_INTENSITY
+
+    # sx/ix: speed and intensity from options; preserve explicit 0
+    seg["sx"] = options.get(CONF_SEASON_PALETTE_SPEED, 0) or 0
+    seg["ix"] = options.get(CONF_SEASON_PALETTE_INTENSITY, 0) or 0
+
+    # col: ensure exactly 3 colors from the season pool, padded with black
+    col = seg.get("col", [])
+    if col:
+        seg["col"] = [list(c) for c in col[:3]]
+        while len(seg["col"]) < 3:
+            seg["col"].append([0, 0, 0])
+    else:
+        seg["col"] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+
+    seg["frz"] = False
+    seg["tt"] = 0
+    return seg
+
 class HolidayLightScheduler:
     """Apply looks at sunset and on a random interval until cutoff."""
 
@@ -766,15 +795,13 @@ class HolidayLightScheduler:
                     resolved_pool_colors = chosen_entry.get("pool_colors", [])
                     self._season_palette_last_used[season] = chosen_palette_label
 
-                # Patch pal and col into each segment update so the chosen
-                # palette's id and its three pool colors are applied per segment.
-                seg_updates: list[dict] = []
+                # Apply the chosen palette's id and three pool colors to each segment.
+                # sx/ix (speed/intensity) are set per-segment by apply_palette_to_segments
+                # so 0 values are preserved rather than defaulting to 128.
                 for chunk in planned.get("payloads", []):
                     for seg in chunk.get("seg", []):
                         seg["pal"] = resolved_palette_id
-                        seg["col"] = [list(c) for c in resolved_pool_colors]
-                        seg["frz"] = False
-                        seg["tt"] = 0
+                        apply_palette_to_segments(seg, options)
                         seg_updates.append(seg)
 
                 result = {
