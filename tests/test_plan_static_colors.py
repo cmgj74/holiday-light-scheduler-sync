@@ -118,6 +118,18 @@ class PlanStaticColorsTests(unittest.TestCase):
         for color in result["colors"]:
             self.assertIn(tuple(color), palette_set)
 
+    def test_zone_names_are_carried_into_payload(self):
+        result = w.plan_static_colors(None, SNAPSHOT, "christmas", {"christmas": [[255, 0, 0]]})
+        by_id = {s["id"]: s for s in result["payload"]["seg"]}
+        self.assertEqual(by_id[0]["n"], "Lower Side")
+        self.assertEqual(by_id[1]["n"], "Lower Front 1")
+        self.assertEqual(by_id[2]["n"], "Garage")
+
+    def test_name_omitted_when_segment_has_none(self):
+        snapshot = {"state": {"bri": 200, "seg": [{"id": 0, "start": 0, "stop": 2, "len": 2}]}}
+        result = w.plan_static_colors(None, snapshot, "christmas", {"christmas": [[255, 0, 0]]})
+        self.assertNotIn("n", result["payload"]["seg"][0])
+
     def test_festive_mix_defaults_to_true(self):
         palettes = {
             "christmas": [

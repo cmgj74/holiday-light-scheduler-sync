@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+- Fix: **zone names survive applies** — `plan_static_colors` and `plan_variegated_colors` now re-assert the saved layout's segment names (`"n"`, e.g. "Garage Front 1", "Lower Apex") whenever they write segment geometry or segment updates, so WLED's UI shows the zones labelled again after a layout drift/restore or reboot left them blank. Names are only sent when the zone actually has one, and the five 1-LED apex zones were confirmed intact (they are part of the saved layout, not junk).
+- Tests: 4 new tests (names carried into static payloads and variegated prepares; omitted when the segment has none) and one prepare-shape expectation updated. 280 tests.
+
 ## 0.5.4
 - Change: **the main paints immediately; secondaries follow** — the pre-apply endpoint wait now only covers the main WLED host and bridge-driven light entities. Each secondary mirror host gets its own bounded wait (`_wait_for_mirror_host`) inside `_mirror`, so a slow-booting secondary only delays its own mirror, never the main's look. A secondary still down at the deadline is skipped with a warning and recovered later by the reachability poll.
 - Add: **configurable endpoint wait timeout** — new `endpoint_wait_timeout` option (10–300 s, default 90) in the options flow.

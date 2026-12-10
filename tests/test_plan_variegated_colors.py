@@ -136,6 +136,21 @@ class PlanVariegatedColorsTests(unittest.TestCase):
         )
         self.assertEqual(result["colors"], [[0, 255, 0], [0, 255, 0]])
 
+    def test_prepare_restores_zone_names(self):
+        result = w.plan_variegated_colors(
+            None, SNAPSHOT, 'christmas', {'christmas': [[255, 0, 0]]}
+        )
+        by_id = {s['id']: s for s in result['prepare']['seg']}
+        self.assertEqual(by_id[0]['n'], 'Lower Side')
+        self.assertEqual(by_id[1]['n'], 'Lower Front 1')
+        self.assertEqual(by_id[2]['n'], 'Garage')
+
+    def test_prepare_name_omitted_when_segment_has_none(self):
+        snapshot = {'state': {'bri': 200, 'seg': [{'id': 0, 'start': 0, 'stop': 2, 'len': 2}]}}
+        result = w.plan_variegated_colors(
+            None, snapshot, 'christmas', {'christmas': [[255, 0, 0]]}
+        )
+        self.assertNotIn('n', result['prepare']['seg'][0])
 
 if __name__ == "__main__":
     unittest.main()

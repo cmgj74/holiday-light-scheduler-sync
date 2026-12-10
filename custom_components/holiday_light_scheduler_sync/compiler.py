@@ -1656,18 +1656,21 @@ def plan_static_colors(
         color = _pick_adjacent_safe_color(rng, palette, previous_color)
         colors.append(color)
         previous_color = color
-        updates.append(
-            {
-                "id": seg.get("id"),
-                "start": seg.get("start", 0),
-                "stop": seg.get("stop", 0),
-                "len": seg.get("len", 0),
-                "fx": 0,
-                "frz": False,
-                "col": [color],
-                "on": True,
-            }
-        )
+        update = {
+            "id": seg.get("id"),
+            "start": seg.get("start", 0),
+            "stop": seg.get("stop", 0),
+            "len": seg.get("len", 0),
+            "fx": 0,
+            "frz": False,
+            "col": [color],
+            "on": True,
+        }
+        # Re-assert the zone name (from the saved layout) so WLED keeps
+        # segments labelled in its own UI even after a drift + restore cycle.
+        if seg.get("n"):
+            update["n"] = seg["n"]
+        updates.append(update)
 
     # Christmas festive mix: guarantee at least 2 festive kinds (red/green/
     # white) on the strip, swapping non-festive segments without introducing
@@ -1764,6 +1767,10 @@ def plan_variegated_colors(
         for key in ("grp", "spc"):
             if key in seg:
                 geometry_by_id[seg_id][key] = seg[key]
+        # Restore the zone name along with the geometry so segments stay
+        # labelled in WLED's UI after the layout is rewritten.
+        if seg.get("n"):
+            geometry_by_id[seg_id]["n"] = seg["n"]
         pos = start
         while pos < stop:
             color = palette_colors[led_counter % n_colors]

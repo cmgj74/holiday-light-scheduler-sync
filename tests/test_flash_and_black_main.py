@@ -85,7 +85,11 @@ class VariegatedAfterExactTests(unittest.TestCase):
         result = w.plan_variegated_colors(big, snap, "christmas", PALETTES)
         chunks = [p["seg"][0] for p in result["payloads"]]
         self.assertEqual(len(chunks), 3)
-        self.assertEqual(result["prepare"]["seg"], [{"id": 0, "start": 0, "stop": 2500, "grp": 1, "spc": 0, "fx": 0}])
+        self.assertEqual(
+            result["prepare"]["seg"],
+            [{"id": 0, "start": 0, "stop": 2500, "grp": 1, "spc": 0, "fx": 0,
+              "n": "All"}],
+        )
         for chunk in chunks:
             self.assertNotIn("start", chunk)
             self.assertNotIn("stop", chunk)
