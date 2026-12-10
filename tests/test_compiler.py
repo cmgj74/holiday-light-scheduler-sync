@@ -118,12 +118,29 @@ class AdaptedModeTests(unittest.TestCase):
         self.assertIn("Drip", recipe["effects"]["front"])
         self.assertNotIn("Drip", recipe["effects"]["side"])
 
-    def test_build_look_uses_look_ids_and_varied_tints(self):
+    def test_build_look_is_cohesive_one_palette_one_effect_shared_rhythm(self):
         recipes = [w.recipe_from_look(l) for h in HOLIDAYS for l in h["looks"][:3]]
         updates, summary = w.build_look(STATE, EFFECTS, PALETTES, random.Random(4), True, recipes)
         self.assertTrue(summary.startswith("recipe=builtin."), summary)
-        combos = {(s["pal"], tuple(tuple(c) for c in s["col"])) for s in updates}
-        self.assertEqual(len(combos), len(updates))
+        # Cohesion: ONE palette for the whole house.
+        self.assertEqual(len({s["pal"] for s in updates}), 1)
+        # ONE effect for every zone (no 1-LED zones in this fixture).
+        self.assertEqual(len({s["fx"] for s in updates}), 1)
+        # ONE shared rhythm: identical speed and intensity everywhere.
+        self.assertEqual(len({s["sx"] for s in updates}), 1)
+        self.assertEqual(len({s["ix"] for s in updates}), 1)
+
+    def test_one_led_accent_zones_get_solid_in_palette_stop(self):
+        state = {"seg": [
+            {"id": 0, "n": "Lower Side", "start": 0, "stop": 20},
+            {"id": 1, "n": "Garage Apex Left", "start": 21, "stop": 22},
+        ]}
+        recipes = [w.recipe_from_look(l) for h in HOLIDAYS for l in h["looks"][:3]]
+        updates, _summary = w.build_look(state, EFFECTS, PALETTES, random.Random(4), True, recipes)
+        by_id = {s["id"]: s for s in updates}
+        self.assertNotEqual(by_id[0]["fx"], 0)          # strip runs the effect
+        self.assertEqual(by_id[1]["fx"], 0)             # 1-LED accent is Solid
+        self.assertNotEqual(by_id[1]["col"][0], [0, 0, 0])  # in a palette color
 
     def test_star_palette_resolves_with_or_without_marker(self):
         names = ["Default", "Peppermint@2"]
@@ -301,6 +318,31 @@ class PlanLookTests(unittest.TestCase):
         self.assertTrue(result["summary"])
         self.assertTrue(result["payload"]["seg"])
         self.assertEqual(result["payload"]["on"], True)
+
+    def test_adapt_library_flag_and_legacy_fallback(self):
+        snapshot = {"state": {"on": True, "bri": 128, "seg": GOLDEN["segments"]}, "info": {}}
+        settings = {
+            "customLooks": [],
+            "autopilot": {"enabled": True, "seasons": [
+                {"enabled": True, "holidayId": "christmas",
+                 "daysBefore": 0, "daysAfter": 0},
+            ]},
+        }
+
+        def run(options):
+            return w.plan_look(
+                settings, RAW_LIBRARY, snapshot,
+                GOLDEN["effects"], GOLDEN["palettes"], GOLDEN["fxdata"],
+                on_date=date(2026, 12, 25), options=options,
+            )
+
+        # New checkbox: off = faithful replay (exact), on = adapted recipe.
+        self.assertEqual(run({"adapt_library": False})["mode"], "exact")
+        self.assertEqual(run({"adapt_library": True})["mode"], "adapt")
+        # Legacy fallback while the old dropdown value is still stored.
+        self.assertEqual(run({"mode": "exact"})["mode"], "exact")
+        self.assertEqual(run({"mode": "adapted"})["mode"], "adapt")
+        self.assertEqual(run({"mode": "random"})["mode"], "adapt")
 
 
 class StaticColorsTests(unittest.TestCase):

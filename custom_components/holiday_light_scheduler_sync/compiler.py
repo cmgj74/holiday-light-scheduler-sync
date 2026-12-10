@@ -1180,62 +1180,73 @@ def build_look(state: dict, effects: list[str], palettes: list[str], rng: random
 
     groups: dict[str, list[int]] = {}
     seg_index: dict[int, int] = {}
+    seg_len: dict[int, int] = {}
     for i, seg in enumerate(segments):
         family = classify(seg.get("n", ""))
         groups.setdefault(family, []).append(seg.get("id", 0))
         seg_index[seg.get("id", 0)] = i
+        seg_len[seg.get("id", 0)] = (
+            int(seg["stop"]) - int(seg["start"])
+            if "start" in seg and "stop" in seg else 2
+        )
 
     family_order = sorted(groups, key=lambda k: defs[k]["priority"])
-    picks = rng.sample(scheme, min(len(scheme), len(family_order)))
-    while len(picks) < len(family_order):
-        picks.append(rng.choice(scheme))
-    family_palette_names = {family: name for family, name in zip(family_order, picks)}
 
-    # One effect per family, but a different palette and tint per segment.
+    # COHESION: one visual idea per apply.
+    # - ONE palette for the whole house, drawn from the recipe/mood scheme
+    #   (the old per-segment palette rotation read as visual noise).
+    # - ONE effect for the whole house, picked from the families' candidate
+    #   lists and preferring effects suited to several families at once.
+    #   Only 1-LED accent zones (apex) differ: an animated effect on a single
+    #   LED reads as random blinking, so they get Solid in the palette's
+    #   brightest stop.
+    # - ONE speed and ONE intensity shared by every segment (the old ±10
+    #   per-segment jitter desynced the house).
+    # Uniqueness comes from the recipe/palette/effect draws, the shared
+    # speed/intensity roll, per-zone accent tints, and the caller's
+    # signature re-roll.
+    palette_name = rng.choice(scheme)
+    palette_id = resolve_palette(palettes, palette_name) or 0
+    pal_stops = [c for c in stops_for(palette_name) if any(v > 20 for v in c)]
+    if not pal_stops:
+        pal_stops = [[255, 170, 90], [255, 255, 255]]
+
+    ranked: dict[str, int] = {}
+    for family in family_order:
+        for name in defs[family]["effects"]:
+            ranked[name] = ranked.get(name, 0) + 1
+    best_score = max(ranked.values())
+    unified_pool = sorted(n for n, s in ranked.items() if s == best_score)
+    effect_name = rng.choice(unified_pool)
+    effect_id = resolve_id(effects, [effect_name])
+    if effect_id is None:
+        effect_id = resolve_id(effects, ["Solid", "Fade"]) or 0
+        effect_name = effects[effect_id] if effect_id < len(effects) else "Solid"
+
+    accent = (pal_stops + [[0, 0, 0], [0, 0, 0]])[:3]
+    bright_stop = max(pal_stops, key=lambda c: sum(c))
     segment_palettes: dict[int, tuple[str, int]] = {}
     segment_colors: dict[int, list[list[int]]] = {}
+    segment_fx: dict[int, int] = {}
     for family in family_order:
-        base_name = family_palette_names[family]
-        choices = [base_name] + [p for p in scheme if p != base_name]
         for seg_id in groups[family]:
             n = seg_index.get(seg_id, 0)
-            name = choices[n % len(choices)]
-            segment_palettes[seg_id] = (name, resolve_palette(palettes, name) or 0)
-            stops = [c for c in stops_for(name) if any(v > 20 for v in c)][:2]
-            if not stops:
-                stops = [[255, 170, 90], [255, 255, 255]]
-            accent = (stops + [[0, 0, 0], [0, 0, 0]])[:3]
+            segment_palettes[seg_id] = (palette_name, palette_id)
             segment_colors[seg_id] = vary_color(
                 blend_colors(defs[family]["colors"], accent), n
             )
+            segment_fx[seg_id] = 0 if seg_len.get(seg_id, 0) <= 1 else effect_id
+    # 1-LED accents: Solid in the palette's brightest stop.
+    for seg_id, length in seg_len.items():
+        if length <= 1:
+            segment_colors[seg_id] = [list(bright_stop), [0, 0, 0], [0, 0, 0]]
 
-    # Shared rhythm, kept deliberately gentle.
+    # Shared rhythm, kept deliberately gentle: one speed/intensity roll for
+    # the whole house so every zone moves together.
     speed = rng.randint(speed_range[0], speed_range[1])
     intensity = rng.randint(intensity_range[0], intensity_range[1])
 
-    used: set[int] = set()
-    assigned: dict[int, int] = {}
-    chosen: dict[str, str] = {}
-    for family in sorted(defs, key=lambda k: defs[k]["priority"]):
-        ids = groups.get(family)
-        if not ids:
-            continue
-        available = []
-        for name in defs[family]["effects"]:
-            idx = resolve_id(effects, [name])
-            if idx is not None:
-                available.append((idx, name))
-        unused = [pair for pair in available if pair[0] not in used]
-        pool = unused or available
-        if pool:
-            effect_id, effect_name = rng.choice(pool)
-        else:
-            effect_id = resolve_id(effects, ["Solid", "Fade"]) or 0
-            effect_name = effects[effect_id] if effect_id < len(effects) else "Solid"
-        used.add(effect_id)
-        chosen[family] = effect_name
-        for seg_id in ids:
-            assigned[seg_id] = effect_id
+    chosen = {family: effect_name for family in family_order}
 
     updates = []
     for seg in segments:
@@ -1245,12 +1256,12 @@ def build_look(state: dict, effects: list[str], palettes: list[str], rng: random
             "on": True,
             "frz": False,
             "n": seg.get("n") or "",
-            "fx": assigned.get(seg_id, 0),
-            "sx": max(16, min(250, speed + rng.randint(-10, 10))),
-            "ix": max(16, min(250, intensity + rng.randint(-10, 10))),
-            "pal": segment_palettes.get(seg_id, ("Default", 0))[1],
+            "fx": segment_fx.get(seg_id, effect_id),
+            "sx": max(16, min(250, speed)),
+            "ix": max(16, min(250, intensity)),
+            "pal": segment_palettes.get(seg_id, (palette_name, palette_id))[1],
             "col": segment_colors.get(
-                seg_id, [[255, 170, 90], [255, 255, 255], [0, 0, 0]]
+                seg_id, [list(bright_stop), [0, 0, 0], [0, 0, 0]]
             ),
         }
         # Preserve geometry so a collapsed layout is restored on the next POST.
@@ -1262,8 +1273,8 @@ def build_look(state: dict, effects: list[str], palettes: list[str], rng: random
     varied = len({(s["pal"], tuple(tuple(c) for c in s["col"])) for s in updates})
     label = "recipe" if christmas else "mood"
     summary = (
-        f"{label}={scheme_name} speed={speed} intensity={intensity} varied={varied} "
-        + " ".join(f"{k}={v}/{family_palette_names[k]}" for k, v in chosen.items())
+        f"{label}={scheme_name} palette={palette_name} effect={effect_name}"
+        f" speed={speed} intensity={intensity} varied={varied}"
     )
     return updates, summary
 
@@ -1538,15 +1549,15 @@ def plan_look(
     rng = random.Random()
 
     exact = [e for e in entries if (e.get("look") or {}).get("layers")]
-    chosen_mode = options.get("mode", "random")
+    # adapt_library checkbox (replaces the retired mode dropdown). Legacy
+    # fallback when the option hasn't been re-saved yet: adapted and the old
+    # coin-flip random were adapt-on, faithful exact was off.
+    adapt = options.get("adapt_library")
+    if adapt is None:
+        adapt = options.get("mode", "random") in ("adapted", "random")
     mode = "adapt"
     if exact:
-        if chosen_mode == "exact":
-            mode = "exact"
-        elif chosen_mode == "adapted":
-            mode = "adapt"
-        else:
-            mode = rng.choice(("exact", "adapt"))
+        mode = "exact" if not adapt else "adapt"
 
     if mode == "exact":
         def compile_entry(entry: dict) -> dict:

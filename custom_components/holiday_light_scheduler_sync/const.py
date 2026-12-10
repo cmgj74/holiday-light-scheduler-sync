@@ -41,6 +41,10 @@ CONF_PALETTE_AUTO_SYNC = "palette_auto_sync"
 CONF_LIBRARY_SOURCE = "library_source"
 CONF_MIRROR_BRIGHTNESS = "mirror_brightness"
 CONF_ENDPOINT_WAIT_TIMEOUT = "endpoint_wait_timeout"
+# Replaces the old `mode` dropdown (random/exact/adapted): True = rebuild
+# library looks as recipes tailored to the user's zones; False = replay
+# authored looks faithfully (exact).
+CONF_ADAPT_LIBRARY = "adapt_library"
 CONF_LIBRARY_URL = "library_url"
 CONF_ENABLED = "enabled"
 CONF_LOOK_MODE = "look_mode"
@@ -51,7 +55,7 @@ CONF_SEASON_PALETTE_INTENSITY = "season_palette_intensity"
 # All supported look modes: random, static, variegated, mix, and season_palette.
 # Human-readable labels shown in the UI selector (keyed by the LOOK_MODES value).
 LOOK_MODE_LABELS = {
-    "random": "Random",
+    "random": "Play library looks (Eaveglow)",
     "static": "Static",
     "variegated": "Variegated",
     "mix": "Mix (all modes rotating)",
@@ -101,6 +105,7 @@ DEFAULT_OPTIONS = {
     CONF_MIRROR_PALETTES: True,
     CONF_MIRROR_BRIGHTNESS: True,
     CONF_ENDPOINT_WAIT_TIMEOUT: 90,
+    CONF_ADAPT_LIBRARY: True,
     CONF_PALETTE_AUTO_SYNC: True,
     CONF_LIBRARY_SOURCE: LIBRARY_SOURCE_AUTO,
     CONF_LIBRARY_URL: "",

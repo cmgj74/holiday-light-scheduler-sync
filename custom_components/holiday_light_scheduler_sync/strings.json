@@ -45,7 +45,7 @@
           "intensity_min": "Minimum intensity",
           "intensity_max": "Maximum intensity",
           "warm_looks": "Allow warm Christmas looks",
-          "look_mode": "Look selection modes (check boxes, 2+ enables mix)",
+          "look_mode": "How each apply paints the lights (check 2+ to rotate)",
           "govee_scene_normal": "Govee scene - normal",
           "govee_scene_christmas": "Govee scene - Christmas",
           "govee_scene_halloween": "Govee scene - Halloween",
@@ -74,7 +74,8 @@
           "season_palette_speed": "Season palette speed (0 = slowest, 255 = fastest)",
           "season_palette_intensity": "Intensity / Saturation",
           "library_source": "Look library source",
-          "library_url": "Custom library URL (only when source is url)"
+          "library_url": "Custom library URL (only when source is url)",
+          "adapt_library": "Adapt library looks to your lights (off = faithful replay)"
         }
       }
     }

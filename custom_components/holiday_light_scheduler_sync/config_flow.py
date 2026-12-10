@@ -223,6 +223,13 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
+
+        # Migrate the retired `mode` dropdown (random/exact/adapted) to the
+        # `adapt_library` checkbox: adapted and the old coin-flip random map
+        # to adapt-on, faithful exact maps to off.
+        if self.config_entry.options.get(CONF_ADAPT_LIBRARY) is None:
+            legacy_mode = current.get(CONF_MODE, "random")
+            current[CONF_ADAPT_LIBRARY] = legacy_mode in ("adapted", "random")
         
         # Fetch favorite effects from WLED device / coordinator
         host = self.config_entry.data.get(CONF_HOST, "").strip()
@@ -280,6 +287,13 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 look_modes = [look_modes]
             if look_modes == ["season_palette"]:
                 user_input[CONF_PER_LED_HOSTS] = []
+            # adapt_library is conditionally rendered (only when "Play
+            # library looks" is checked). When not rendered, keep the stored
+            # value so unchecking a look mode can't silently flip the flag.
+            if CONF_ADAPT_LIBRARY not in user_input:
+                user_input[CONF_ADAPT_LIBRARY] = current.get(CONF_ADAPT_LIBRARY, True)
+            # The retired dropdown must not survive a save.
+            user_input.pop(CONF_MODE, None)
             # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
             # Normalize any color-name strings (from defaults or older stored config) to RGB triplets
@@ -360,11 +374,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_CUTOFF_TIME, default=current[CONF_CUTOFF_TIME]): selector.TimeSelector(),
             vol.Required(CONF_MORNING_ENABLED, default=current[CONF_MORNING_ENABLED]): bool,
             vol.Optional(CONF_MORNING_MINUTES_BEFORE_SUNRISE, default=current[CONF_MORNING_MINUTES_BEFORE_SUNRISE]): number(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 1, 180),
-            vol.Required(
-                CONF_MODE,
-                default=current[CONF_MODE],
-                description="How looks are chosen from the library: random (any look), exact (specific look), or adapted (library look adjusted to your lights).",
-            ): vol.In(["random", "exact", "adapted"]),
             vol.Required(CONF_SPEED_MIN, default=current[CONF_SPEED_MIN]): number(CONF_SPEED_MIN, 1, 255),
             vol.Required(CONF_SPEED_MAX, default=current[CONF_SPEED_MAX]): number(CONF_SPEED_MAX, 1, 255),
             vol.Required(CONF_INTENSITY_MIN, default=current[CONF_INTENSITY_MIN]): number(CONF_INTENSITY_MIN, 1, 255),
@@ -412,6 +421,16 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_LIBRARY_SOURCE, default=current[CONF_LIBRARY_SOURCE]): vol.In(LIBRARY_SOURCES),
             vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
         }
+        # Library-look style: only relevant when "Play library looks" is one
+        # of the checked paint styles. Faithful (off) replays authored looks
+        # verbatim; adapted (on) rebuilds each look as a recipe tailored to
+        # the user's zones, sliders, and festive rules.
+        if "random" in (current.get(CONF_LOOK_MODE) or []):
+            fields[vol.Required(
+                CONF_ADAPT_LIBRARY,
+                default=current[CONF_ADAPT_LIBRARY],
+                description="Adapt library looks to your lights: each look is rebuilt as a recipe tailored to your zone layout, speed/intensity sliders, and festive rules. Turn off to replay the authored look faithfully, only adjusted to your strip's geometry and brightness.",
+            )] = bool
         # Optional entity multi-selects: only add if we have choices.
         if govee_entity_schema is not None:
             fields[vol.Optional(CONF_GOVEE_ENTITIES, default=selected)] = govee_entity_schema
