@@ -384,7 +384,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                             CONF_LOOK_MODE,
                             default=current[CONF_LOOK_MODE],
-                            description="How looks are applied to your lights: select one or more modes (Random, Static, Variegated, Season palette) - the system will rotate through the selected modes each cycle, similar to Mix mode",
+                            description="How looks are applied to your lights: select one or more modes (Random, Static, Variegated, Season palette) - each apply rotates through the checked modes, so checking several mixes them",
                         ): selector.SelectSelector(
                             selector.SelectSelectorConfig(
                                 options=[

@@ -1,3 +1,7 @@
+## 0.5.8
+- Remove "Mix" from the look-mode choices: checking 2+ modes already rotates between them each apply (stored "mix" options keep working).
+- Fix: import CONF_ADAPT_LIBRARY in config_flow (options dialog crashed with HTTP 500).
+
 # Changelog
 
 ## 0.5.7

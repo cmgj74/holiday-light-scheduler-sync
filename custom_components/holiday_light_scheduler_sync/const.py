@@ -52,8 +52,9 @@ CONF_STATIC_COLORS_PAL = "static_colors_palettes"
 CONF_SEASON_PALETTE_SPEED = "season_palette_speed"
 CONF_SEASON_PALETTE_INTENSITY = "season_palette_intensity"
 
-# All supported look modes: random, static, variegated, mix, and season_palette.
 # Human-readable labels shown in the UI selector (keyed by the LOOK_MODES value).
+# "mix" is no longer offered: checking 2+ modes already rotates between them.
+# The label is kept only so legacy stored "mix" options still resolve.
 LOOK_MODE_LABELS = {
     "random": "Play library looks (Eaveglow)",
     "static": "Static",
@@ -62,7 +63,7 @@ LOOK_MODE_LABELS = {
     "season_palette": "Season palette (rotating)",
     "wled_effect_no_segments": "WLED no segments (favorite effects)",
 }
-LOOK_MODES = ["random", "static", "variegated", "season_palette", "mix", "wled_effect_no_segments"]
+LOOK_MODES = ["random", "static", "variegated", "season_palette", "wled_effect_no_segments"]
 CONF_MORNING_ENABLED = "morning_enabled"
 CONF_MORNING_MINUTES_BEFORE_SUNRISE = "morning_minutes_before_sunrise"
 
