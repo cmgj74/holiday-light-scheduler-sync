@@ -1,5 +1,14 @@
 # Changelog
 ||
+## 0.5.1
+- Fix: `plan_season_palette()` now receives the holiday's actual color pool (the scheduler passed a season-keyed dict looked up by palette name, which always missed) — closeness scoring works again and segment `col` uses real pool colors instead of white ×3.
+- Fix: season-palette shuffle-bag rebuild no longer crashes (`scored[indices[0]][0]` → `["name"]`); `season_palette` mode previously threw on every rebuild.
+- Fix: multi-select look modes (and legacy "mix") now rotate through the selected sub-modes via a shuffle bag (`_plan_mode` dispatcher + `_next_mix_mode`) — `random` plans a library look and `season_palette` runs the season-palette planner instead of darkening the strip.
+- Fix: single `_persist_state()` writer for the Store, so per-LED recovery payloads and shuffle bags no longer overwrite each other's keys in `.storage`; mix bag key persisted and restored.
+- Fix: `season_palette_score()` returns the documented `-999999` for unresolvable palettes (`palette_stops_or_none()`); `stops_for()` keeps its fallback for other callers.
+- Add: `start_schedule` / `stop_schedule` / `stop_schedule_and_turn_off` services registered in `services.yaml` (UI descriptions were missing).
+- Cleanup: removed dead code (`_score_season_palette`, `_three_distinct_pool_colors`, `_resolve_palette`, stray imports); tests updated to current APIs — 254 tests green, CI green.
+
 ## 0.5.0||
 - Add: `season_palette` look mode fully implemented — `season_palette_score()` ranks palettes by closeness/coverage/festive rules, shuffle bag (no repeats until pool used up; first of new bag differs from last) persisted per season in `.storage`, `plan_season_palette()` writes `fx: 34`, `pal`, `col` (3 distinct pool colors), `frz: false`, `tt: 0` per segment with `pal: 0` fallback.
 - Add: `season_palette_speed` (0–255) and `season_palette_intensity` / "Intensity / Saturation" (0–255) number entities, default 128.
