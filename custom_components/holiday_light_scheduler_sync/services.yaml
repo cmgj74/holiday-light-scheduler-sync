@@ -9,3 +9,36 @@ apply_look:
       example: 01M8MVFX613H9JAZPNX1K3TWR1
       selector:
         text:
+start_schedule:
+  name: Start schedule
+  description: Start (or resume) the holiday light schedule.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Optional config entry ID. Applies to all entries when omitted.
+      required: false
+      example: 01M8MVFX613H9JAZPNX1K3TWR1
+      selector:
+        text:
+stop_schedule:
+  name: Stop schedule
+  description: Stop the holiday light schedule, leaving the current look on.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Optional config entry ID. Applies to all entries when omitted.
+      required: false
+      example: 01M8MVFX613H9JAZPNX1K3TWR1
+      selector:
+        text:
+stop_schedule_and_turn_off:
+  name: Stop schedule and turn off
+  description: Stop the holiday light schedule and turn off all controlled lights and switches.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Optional config entry ID. Applies to all entries when omitted.
+      required: false
+      example: 01M8MVFX613H9JAZPNX1K3TWR1
+      selector:
+        text:

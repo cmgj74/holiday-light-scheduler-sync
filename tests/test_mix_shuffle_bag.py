@@ -128,26 +128,32 @@ class MixShuffleBagTests(unittest.TestCase):
     def setUp(self) -> None:
         self.rng = random.Random(42)
 
+    def _make_scheduler(self):
+        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
+        sch._mix_bag = []
+        sch._mix_bag_key = None
+        return sch
+
     def test_returns_known_sub_mode(self):
-        bag: list[str] = []
-        result = HolidayLightScheduler._rotate_mix_bag(bag, self.rng)
+        sch = self._make_scheduler()
+        result = sch._next_mix_mode(list(MIX_SUB_MODES), self.rng)
         self.assertIn(result, MIX_SUB_MODES)
 
     def test_all_sub_modes_used_before_repeat(self):
-        bag: list[str] = []
+        sch = self._make_scheduler()
         seen: list[str] = []
         for _ in range(len(MIX_SUB_MODES)):
-            seen.append(HolidayLightScheduler._rotate_mix_bag(bag, self.rng))
+            seen.append(sch._next_mix_mode(list(MIX_SUB_MODES), self.rng))
         # Every sub-mode appears exactly once in the first cycle.
         self.assertEqual(sorted(seen), sorted(MIX_SUB_MODES))
         # Bag is now empty.
-        self.assertEqual(len(bag), 0)
+        self.assertEqual(len(sch._mix_bag), 0)
 
     def test_no_repeat_until_all_used(self):
-        bag: list[str] = []
+        sch = self._make_scheduler()
         seen: list[str] = []
         for _ in range(len(MIX_SUB_MODES) * 2):
-            seen.append(HolidayLightScheduler._rotate_mix_bag(bag, self.rng))
+            seen.append(sch._next_mix_mode(list(MIX_SUB_MODES), self.rng))
         # First cycle: all unique.
         first_cycle = seen[: len(MIX_SUB_MODES)]
         self.assertEqual(len(set(first_cycle)), len(MIX_SUB_MODES))
@@ -157,17 +163,53 @@ class MixShuffleBagTests(unittest.TestCase):
         self.assertEqual(len(set(second_cycle)), len(MIX_SUB_MODES))
 
     def test_bag_is_consumed(self):
-        bag: list[str] = []
+        sch = self._make_scheduler()
+        modes = list(MIX_SUB_MODES)
         # Prime the bag.
-        HolidayLightScheduler._rotate_mix_bag(bag, self.rng)
-        self.assertEqual(len(bag), len(MIX_SUB_MODES) - 1)
+        sch._next_mix_mode(modes, self.rng)
+        self.assertEqual(len(sch._mix_bag), len(MIX_SUB_MODES) - 1)
         # Drain the rest.
         for _ in range(len(MIX_SUB_MODES) - 1):
-            HolidayLightScheduler._rotate_mix_bag(bag, self.rng)
-        self.assertEqual(len(bag), 0)
+            sch._next_mix_mode(modes, self.rng)
+        self.assertEqual(len(sch._mix_bag), 0)
         # Next call refills.
-        HolidayLightScheduler._rotate_mix_bag(bag, self.rng)
-        self.assertEqual(len(bag), len(MIX_SUB_MODES) - 1)
+        sch._next_mix_mode(modes, self.rng)
+        self.assertEqual(len(sch._mix_bag), len(MIX_SUB_MODES) - 1)
+
+    def test_mode_set_change_rebuilds_bag(self):
+        sch = self._make_scheduler()
+        full = list(MIX_SUB_MODES)
+        subset = ["static", "variegated"]
+        # Prime with the full set, then switch to a subset.
+        sch._next_mix_mode(full, self.rng)
+        self.assertEqual(sch._mix_bag_key, tuple(sorted(full)))
+        result = sch._next_mix_mode(subset, self.rng)
+        self.assertIn(result, subset)
+        self.assertEqual(sch._mix_bag_key, tuple(sorted(subset)))
+        for _ in range(len(subset)):
+            self.assertIn(sch._next_mix_mode(subset, self.rng), subset)
+
+    def test_expand_look_modes_single(self):
+        self.assertEqual(scheduler_mod._expand_look_modes(["static"]), ["static"])
+
+    def test_expand_look_modes_mix_expands_to_all(self):
+        self.assertEqual(scheduler_mod._expand_look_modes(["mix"]), MIX_SUB_MODES)
+
+    def test_expand_look_modes_multi_select(self):
+        self.assertEqual(
+            scheduler_mod._expand_look_modes(["season_palette", "random"]),
+            ["season_palette", "random"],
+        )
+
+    def test_expand_look_modes_mix_plus_other_expands_all(self):
+        self.assertEqual(
+            scheduler_mod._expand_look_modes(["mix", "static"]), MIX_SUB_MODES
+        )
+
+    def test_expand_look_modes_dedupes(self):
+        self.assertEqual(
+            scheduler_mod._expand_look_modes(["static", "static"]), ["static"]
+        )
 
     def test_mix_sub_modes_list(self):
         self.assertEqual(
@@ -177,28 +219,5 @@ class MixShuffleBagTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-    def test_0_mode_validation_error(self):
-        """0 modes selected should raise validation error."""
-        with self.assertRaisesRegex(ValueError, "no_modes_selected"):
-            HolidayLightScheduler._rotate_mix_bag([], self.rng)
-            # When no modes selected, mix behavior should not activate
-            self.fail("Expected validation error for 0 modes")
-
-    def test_1_mode_standard_behavior(self):
-        """1 mode selected should use that mode normally, not mix."""
-        # With 1 mode, the system should use that mode's planner
-        # rather than activating mix behavior
-        result = HolidayLightScheduler._rotate_mix_bag(["static"], self.rng)
-        self.assertIn(result, MIX_SUB_MODES)
-
-    def test_2_modes_implicit_mix(self):
-        """2 modes selected should trigger implicit mix behavior."""
-        bag: list[str] = []
-        selected_modes = ["static", "variegated"]
-        # 2+ modes should trigger mix behavior - mix bag should be built
-        mix_bag = [m for m in selected_modes if m in MIX_SUB_MODES]
-        self.assertEqual(len(mix_bag), 2)
-        self.assertEqual(set(mix_bag), {"static", "variegated"})
 
 

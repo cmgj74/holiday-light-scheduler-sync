@@ -34,15 +34,14 @@ SNAPSHOT = {
     }
 }
 
-PALETTES = {
-    "christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255]],
-    "normal": [[128, 128, 128]],
-}
+# The holiday's color pool passed to plan_season_palette.
+POOL = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+GRAY_POOL = [[128, 128, 128]]
 
 
 class PlanSeasonPaletteTests(unittest.TestCase):
     def test_returns_season_palette_mode_and_payload(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         self.assertEqual(result["mode"], "season_palette")
         self.assertEqual(result["season"], "christmas")
         self.assertIn("payload", result)
@@ -50,25 +49,25 @@ class PlanSeasonPaletteTests(unittest.TestCase):
         self.assertEqual(result["payload"]["bri"], 128)
 
     def test_has_payloads_chunks(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         self.assertIn("payloads", result)
         self.assertGreaterEqual(len(result["payloads"]), 1)
         # First chunk equals payload.
         self.assertEqual(result["payloads"][0], result["payload"])
 
     def test_has_prepare_request(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         self.assertIn("prepare", result)
         self.assertIsNotNone(result["prepare"])
         self.assertIn("seg", result["prepare"])
 
     def test_summary_includes_holiday(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         self.assertEqual(result["season"], "christmas")
         self.assertIn("season palette", result["summary"])
 
     def test_segment_has_fx_pal_col_frz_tt(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         for seg in result["payload"]["seg"]:
             self.assertEqual(seg["fx"], w.SEASON_PALETTE_FX)
             self.assertEqual(seg["frz"], False)
@@ -77,22 +76,20 @@ class PlanSeasonPaletteTests(unittest.TestCase):
             self.assertNotIn("i", seg)
 
     def test_colors_match_pool_colors(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         pool_set = {tuple(c) for c in result["pool_colors"]}
         self.assertEqual(len(result["pool_colors"]), 3)  # always 3 entries
         for color in result["colors"]:
             self.assertIn(tuple(color), pool_set)
 
     def test_no_per_led_i_arrays(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         for p in result["payloads"]:
             for seg in p["seg"]:
                 self.assertNotIn("i", seg)
 
     def test_empty_segments(self):
-        result = w.plan_season_palette(
-            None, {"state": {}}, "christmas", {"christmas": [[255, 0, 0]]}
-        )
+        result = w.plan_season_palette(None, {"state": {}}, "christmas", [[255, 0, 0]])
         self.assertEqual(result["payload"]["seg"], [])
         self.assertEqual(result["colors"], [])
         self.assertEqual(result["payloads"], [])
@@ -104,12 +101,7 @@ class PlanSeasonPaletteTests(unittest.TestCase):
                 "seg": [{"id": 0, "start": 0, "stop": 2, "len": 2}],
             }
         }
-        result = w.plan_season_palette(
-            None,
-            snapshot,
-            "no_such_holiday",
-            {"christmas": [[255, 0, 0]], "normal": [[0, 255, 0]]},
-        )
+        result = w.plan_season_palette(None, snapshot, "no_such_holiday", GRAY_POOL)
         # No i arrays; colors come from pool_colors of top-scored palette.
         for seg in result["payload"]["seg"]:
             self.assertNotIn("i", seg)
@@ -121,8 +113,7 @@ class PlanSeasonPaletteTests(unittest.TestCase):
                 "seg": [{"id": 0, "start": 0, "stop": 5, "len": 5}],
             }
         }
-        palettes = {"C9": [[255, 0, 0]]}  # only 1 color for a known candidate
-        result = w.plan_season_palette(None, snapshot, "christmas", palettes)
+        result = w.plan_season_palette(None, snapshot, "christmas", [[255, 0, 0]])
         self.assertEqual(len(result["pool_colors"]), 3)
         # padded with white [255, 255, 255]
         self.assertIn([255, 255, 255], result["pool_colors"])
@@ -134,10 +125,9 @@ class PlanSeasonPaletteTests(unittest.TestCase):
                 "seg": [{"id": 0, "start": 0, "stop": 5, "len": 5}],
             }
         }
-        palettes = {"★ Peppermint": [[255, 0, 0], [0, 255, 0], [255, 255, 255]]}
         custom_ids = {"★ Peppermint": 42}
         result = w.plan_season_palette(
-            None, snapshot, "christmas", palettes, custom_palette_ids=custom_ids
+            None, snapshot, "christmas", POOL, custom_palette_ids=custom_ids
         )
         # "★ Peppermint" is a christmas candidate; if chosen, pal must be 42.
         if result["palette_id"] != 0:
@@ -152,10 +142,9 @@ class PlanSeasonPaletteTests(unittest.TestCase):
                 "seg": [{"id": 0, "start": 0, "stop": 5, "len": 5}],
             }
         }
-        palettes = {"christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255]]}
         options = {"season_palette_speed": 200, "season_palette_intensity": 50}
         result = w.plan_season_palette(
-            None, snapshot, "christmas", palettes, options=options
+            None, snapshot, "christmas", POOL, options=options
         )
         self.assertEqual(result["speed"], 200)
         self.assertEqual(result["intensity"], 50)
@@ -167,19 +156,18 @@ class PlanSeasonPaletteTests(unittest.TestCase):
                 "seg": [{"id": 0, "start": 0, "stop": 5, "len": 5}],
             }
         }
-        palettes = {"christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255]]}
-        result = w.plan_season_palette(None, snapshot, "christmas", palettes)
+        result = w.plan_season_palette(None, snapshot, "christmas", POOL)
         self.assertEqual(result["speed"], w.SEASON_PALETTE_SPEED)
         self.assertEqual(result["intensity"], w.SEASON_PALETTE_INTENSITY)
 
     def test_scored_candidates_ranked(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         self.assertIn("scored_candidates", result)
         scores = [c["score"] for c in result["scored_candidates"]]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
     def test_palette_label_returned(self):
-        result = w.plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = w.plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         self.assertIn("palette_label", result)
         self.assertIsInstance(result["palette_label"], str)
 
