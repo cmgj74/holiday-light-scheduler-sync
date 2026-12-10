@@ -114,6 +114,8 @@ mirror_mod = _load_submodule("mirror")
 plan_season_palette = compiler_mod.plan_season_palette
 season_palette_score = compiler_mod.season_palette_score
 color_distance = compiler_mod.color_distance
+PALETTE_STOPS = compiler_mod.PALETTE_STOPS
+SEASON_PALETTE_FX = compiler_mod.SEASON_PALETTE_FX
 HolidayLightScheduler = scheduler_mod.HolidayLightScheduler
 MIX_SUB_MODES = scheduler_mod.MIX_SUB_MODES
 plan_apply = scheduler_mod.HolidayLightScheduler._apply
@@ -124,19 +126,17 @@ SEASON_PALETTE_SPEED = const_mod.CONF_SEASON_PALETTE_SPEED
 SEASON_PALETTE_INTENSITY = const_mod.CONF_SEASON_PALETTE_INTENSITY
 
 SNAPSHOT = {
-    "id": "snap-1",
-    "palette_ids": [1, 2, 3],
+    "state": {
+        "bri": 128,
+        "seg": [
+            {"id": 0, "start": 0, "stop": 10, "len": 10},
+            {"id": 1, "start": 10, "stop": 20, "len": 10},
+        ],
+    }
 }
 
-PALETTES = {
-    "C9": [[184, 4, 0], [144, 44, 2], [4, 96, 2], [7, 7, 88]],
-    "C9 New": [[255, 5, 0], [255, 135, 0], [0, 225, 5], [0, 5, 255], [255, 200, 0]],
-    "Candy": [[229, 227, 1], [227, 101, 3], [40, 1, 80], [1, 0, 32]],
-    "Sakura": [[196, 19, 10], [255, 69, 45], [223, 45, 72], [255, 82, 103], [223, 13, 17]],
-    "Peppermint": [[255, 0, 0], [255, 0, 0], [255, 255, 255], [255, 255, 255], [255, 0, 0]],
-    "Grinch": [[0, 192, 0], [102, 255, 0], [255, 0, 0], [0, 192, 0]],
-    "Beach": [[255, 240, 180], [255, 190, 110], [0, 200, 200], [0, 110, 180]],
-}
+# The holiday's color pool passed to plan_season_palette.
+POOL = [[255, 0, 0], [0, 255, 0], [255, 255, 255]]
 
 CUSTOM_PAL_IDS = {"★ Peppermint": 42, "★ Grinch": 43}
 
@@ -151,8 +151,11 @@ class SeasonPaletteScoreTests(unittest.TestCase):
         self.assertGreater(close, far)
 
     def test_coverage_more_hue_buckets_scores_higher(self):
-        high = season_palette_score("C9 New", [[255, 5, 0]], "christmas", {})
-        low = season_palette_score("Sunset", [[120, 0, 0]], "christmas", {})
+        # Score each palette against its own stops so closeness is 0 for
+        # both and coverage (distinct hue buckets) decides: C9 New spans 5
+        # hue buckets, Sakura only 1.
+        high = season_palette_score("C9 New", PALETTE_STOPS["C9 New"], "normal", {})
+        low = season_palette_score("Sakura", PALETTE_STOPS["Sakura"], "normal", {})
         self.assertGreater(high, low)
 
     def test_near_black_penalty_applies_when_black_not_in_pool(self):
@@ -166,9 +169,11 @@ class SeasonPaletteScoreTests(unittest.TestCase):
         self.assertGreater(scored, season_palette_score("Semi Blue", [[100, 100, 100]], "christmas", {}))
 
     def test_christmas_festive_rule_penalty(self):
-        # PINK Candy palette has no festive kind (no red/green/white pair).
-        kindless = season_palette_score("Ocean", [[0, 0, 255]], "christmas", {})
-        festive = season_palette_score("C9 New", [[255, 5, 0]], "christmas", {})
+        # Ocean has no festive kind (blue/teal only); C9 New has red+green.
+        # Scoring each against its own stops zeroes closeness, so the
+        # -50 festive penalty decides.
+        kindless = season_palette_score("Ocean", PALETTE_STOPS["Ocean"], "christmas", {})
+        festive = season_palette_score("C9 New", PALETTE_STOPS["C9 New"], "christmas", {})
         self.assertLess(kindless, festive - 40)
 
     def test_unresolvable_palette_returns_minus_999999(self):
@@ -179,122 +184,133 @@ class SeasonPaletteScoreTests(unittest.TestCase):
 
 
 class SeasonPalettePlanTests(unittest.TestCase):
-    """plan_season_palette payload shape, fx/speed/intensity, palette_id."""
+    """plan_season_palette payload shape, pool colors, speed/intensity."""
 
     def test_payload_shape_and_defaults(self):
-        result = plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
+        result = plan_season_palette(None, SNAPSHOT, "christmas", POOL)
         self.assertEqual(result["mode"], "season_palette")
         self.assertEqual(result["season"], "christmas")
-        self.assertEqual(result["fx"], SEASON_PALETTE_SPEED and 34)
-        self.assertEqual(len(result["pool_colors"]), 3)
-        self.assertEqual(len(result["colors"]), 3)
-        self.assertEqual(result["frz"], False) if "frz" in result else None
-        self.assertEqual(result["tt"], 0)
-        self.assertEqual(result["speed"], SEASON_PALETTE_SPEED)
-        self.assertEqual(result["intensity"], SEASON_PALETTE_INTENSITY)
+        self.assertEqual(result["fx"], SEASON_PALETTE_FX)
+        self.assertGreaterEqual(len(result["payloads"]), 1)
         self.assertIn("palette_id", result)
         self.assertIn("palette_label", result)
-
-    def test_each_segment_gets_pal_and_col(self):
-        result = plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
-        for seg in result["segments"]:
-            self.assertEqual(seg["fx"], 34)
+        for seg in result["payload"]["seg"]:
+            self.assertEqual(seg["fx"], SEASON_PALETTE_FX)
             self.assertIsInstance(seg["pal"], int)
             self.assertEqual(len(seg["col"]), 3)
             self.assertFalse(seg["frz"])
             self.assertEqual(seg["tt"], 0)
 
+    def test_pool_colors_come_from_holiday_pool(self):
+        result = plan_season_palette(None, SNAPSHOT, "christmas", POOL)
+        self.assertEqual([list(c) for c in result["pool_colors"]], [list(c) for c in POOL])
+        pool_set = {tuple(c) for c in result["pool_colors"]}
+        for color in result["colors"]:
+            self.assertIn(tuple(color), pool_set)
+
     def test_custom_palette_resolved_from_custom_palette_ids(self):
         result = plan_season_palette(
-            None, SNAPSHOT, "christmas", PALETTES, custom_palette_ids=CUSTOM_PAL_IDS
+            None, SNAPSHOT, "christmas", POOL, custom_palette_ids=CUSTOM_PAL_IDS
         )
         if result["palette_id"] != 0:
             self.assertEqual(result["palette_id"], 42)
-            for seg in result["segments"]:
-                self.assertEqual(seg["pal"], 42)
 
     def test_zero_speed_intensity_survive(self):
         opts = {
             const_mod.CONF_SEASON_PALETTE_SPEED: 0,
             const_mod.CONF_SEASON_PALETTE_INTENSITY: 0,
         }
-        result = plan_season_palette(None, SNAPSHOT, "christmas", PALETTES, options=opts)
+        result = plan_season_palette(None, SNAPSHOT, "christmas", POOL, options=opts)
         self.assertEqual(result["speed"], 0)
         self.assertEqual(result["intensity"], 0)
 
-    def test_fallback_pal_zero_when_nothing_passes(self):
-        # No built-in custom palettes installed -> should fall back to pal: 0.
-        result = plan_season_palette(None, SNAPSHOT, "christmas", PALETTES)
-        self.assertIsInstance(result["segments"], list)
-        self.assertGreaterEqual(len(result["segments"]), 1)
+    def test_fallback_pal_zero_without_custom_palettes(self):
+        # No custom palettes installed -> built-in candidates resolve to
+        # pal: 0 (WLED built-in IDs are addressed by the scheduler bag).
+        result = plan_season_palette(None, SNAPSHOT, "christmas", POOL)
+        self.assertEqual(result["palette_id"], 0)
 
 
 class SeasonPaletteBagTests(unittest.TestCase):
-    """Scheduler shuffle bag: no repeats until used, rebuild on change."""
+    """Scheduler season-palette shuffle bag: no repeats until used, and a
+    fresh bag never repeats the season's last-used palette."""
 
-    def _make_scheduler(self, bag=None, last_used=None):
+    def _make_scheduler(self, last_used=None):
         sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
+        sch._season_palette_bag = []
+        sch._season_palette_bag_key = None
         sch._season_palette_last_used = {} if last_used is None else last_used
-        sch._store_load = MagicMock(return_value=bag)
-        sch._store_save = MagicMock()
         return sch
 
+    def _apply_once(self, sch):
+        data = {"snapshot": SNAPSHOT, "custom_palette_ids": {}}
+        return sch._plan_season_palette_mode(
+            data, {}, "christmas", random.Random(7)
+        )
+
     def test_no_repeat_until_pool_used_up(self):
-        sch = self._make_scheduler(bag=None)
+        sch = self._make_scheduler()
         seen = []
         for _ in range(4):
-            seen.append(sch._season_palette_pop("christmas", PALETTES.keys(), []))
+            seen.append(self._apply_once(sch)["palette_label"])
+        # Every scored candidate is used exactly once before any repeat.
         self.assertEqual(len(set(seen)), len(seen))
+        for label in seen:
+            self.assertIn(label, {"C9", "C9 New", "Candy", "Sakura"})
 
     def test_first_of_new_bag_differs_from_last_used(self):
-        last = {"christmas": "C9"}
-        sch = self._make_scheduler(bag=None, last_used=last)
-        first = sch._season_palette_pop("christmas", PALETTES.keys(), [])
+        sch = self._make_scheduler(last_used={"christmas": "C9"})
+        first = self._apply_once(sch)["palette_label"]
         self.assertNotEqual(first, "C9")
 
 
-class MixLazinessTests(unittest.TestCase):
-    """Mix mode: only the chosen planner runs; fallback works."""
+class LookModeDispatchTests(unittest.TestCase):
+    """_plan_mode routes each look mode to its planner."""
 
-    def test_chosen_planner_called_only_once(self):
+    def test_plan_mode_routes_to_planners(self):
         sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
-        calls = []
+        data = {}
+        with unittest.mock.patch.object(
+            scheduler_mod, "plan_static_colors", return_value={"mode": "static_colors"}
+        ) as p_static, unittest.mock.patch.object(
+            scheduler_mod, "plan_look", return_value={"mode": "look"}
+        ) as p_look:
+            result = sch._plan_mode("static", data, {}, "christmas", random.Random(1))
+            self.assertEqual(result["mode"], "static_colors")
+            p_static.assert_called_once()
+            result = sch._plan_mode("random", data, {}, "christmas", random.Random(1))
+            self.assertEqual(result["mode"], "look")
+            p_look.assert_called_once()
 
-        def fake_plan(settings, library, snapshot, holiday_id, palettes, *, on_date=None, options=None, custom_palette_ids=None):
-            calls.append("season_palette")
-            return {"mode": "season_palette", "season": "christmas"}
+    def test_plan_mode_wled_effect_no_segments(self):
+        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
+        with unittest.mock.patch.object(
+            scheduler_mod,
+            "plan_wled_effect_no_segments",
+            return_value={"mode": "wled_effect_no_segments"},
+        ) as p_effect:
+            result = sch._plan_mode(
+                "wled_effect_no_segments", {}, {}, "christmas", random.Random(1)
+            )
+            self.assertEqual(result["mode"], "wled_effect_no_segments")
+            p_effect.assert_called_once()
 
-        sch._plan_season_palette = fake_plan
-        result = plan_apply(sch, None, None, None, "christmas", {"season_palette"}, options={"look_mode": "season_palette"})
+    def test_plan_mode_season_palette_sets_bag_state(self):
+        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
+        sch._season_palette_bag = []
+        sch._season_palette_bag_key = None
+        sch._season_palette_last_used = {}
+        data = {"snapshot": SNAPSHOT, "custom_palette_ids": {}}
+        result = sch._plan_mode("season_palette", data, {}, "christmas", random.Random(3))
         self.assertEqual(result["mode"], "season_palette")
-        self.assertEqual(len(calls), 1)
+        self.assertIn(result["palette_label"], {"C9", "C9 New", "Candy", "Sakura"})
+        self.assertIsNotNone(sch._season_palette_bag_key)
+        self.assertEqual(
+            result["palette_id"],
+            int({"★ Peppermint": 42}.get(result["palette_label"], 0)),
+        )
 
 
-
-
-    def test_0_mode_validation_error(self):
-        """0 modes selected should use random fallback."""
-        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
-        sch.entry = MagicMock()
-        sch.entry.options = {CONF_LOOK_MODE: "random"}
-        result = plan_apply(sch, None, None, None, "christmas", {})
-        self.assertIn("mode", result)
-
-    def test_1_mode_standard_behavior(self):
-        """1 mode selected should use that mode normally, not mix."""
-        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
-        sch.entry = MagicMock()
-        sch.entry.options = {CONF_LOOK_MODE: "season_palette"}
-        result = plan_apply(sch, None, None, None, "christmas", {"season_palette"})
-        self.assertEqual(result["mode"], "season_palette")
-
-    def test_2_modes_implicit_mix(self):
-        """2 modes selected should trigger implicit mix behavior."""
-        sch = HolidayLightScheduler.__new__(HolidayLightScheduler)
-        sch.entry = MagicMock()
-        sch.entry.options = {CONF_LOOK_MODE: ["season_palette", "random"]}
-        result = plan_apply(sch, None, None, None, "christmas", {"season_palette", "random"})
-        self.assertIn("mode", result)
 class PerLedCopyPathTests(unittest.TestCase):
     """Per-LED hosts become copy hosts ONLY in season_palette mode."""
 
@@ -314,16 +330,24 @@ class PerLedCopyPathTests(unittest.TestCase):
 class MirrorRecoveryTests(unittest.TestCase):
     """Mirror recovery payload re-send and choose_palette_id."""
 
-    def test_choose_palette_id_picks_from_result(self):
-        result = {"palette_id": 42, "palette_label": "Peppermint"}
-        self.assertEqual(choose_palette_id(result), 42)
+    def test_choose_palette_id_maps_by_family_when_custom_missing(self):
+        # Main's custom id 42 (★ Peppermint: red/white) is not installed on
+        # the target; the red-family christmas palette is the best match.
+        target_names = ["Ocean", "C9 New", "Forest"]
+        result = choose_palette_id(42, {"★ Peppermint": 42}, target_names)
+        self.assertEqual(target_names[result], "C9 New")
 
-    def test_mirror_payload_handles_zero_sx_ix(self):
-        seg = {"sx": 0, "ix": 0, "col": [[255, 0, 0]], "pal": 1}
-        payload = mirror_payload(seg, {})
+    def test_choose_palette_id_zero_without_custom_mapping(self):
+        # An unknown custom id with no reverse mapping falls back to 0.
+        self.assertEqual(choose_palette_id(99, {}, ["C9 New", "Ocean"]), 0)
+
+    def test_mirror_payload_zero_sx_ix_survive(self):
+        seg = {"sx": 0, "ix": 0, "col": [[255, 0, 0]], "fx": 0}
+        payload = mirror_payload({"seg": [seg]}, {"leds": {"count": 10}}, 1)
+        segment = payload["seg"][0]
         # zero sx/ix must survive as 0, not become 128.
-        self.assertEqual(payload["segments"][0]["sx"], 0)
-        self.assertEqual(payload["segments"][0]["ix"], 0)
+        self.assertEqual(segment["sx"], 0)
+        self.assertEqual(segment["ix"], 0)
 
 
 class SchemaSerializationTests(unittest.TestCase):

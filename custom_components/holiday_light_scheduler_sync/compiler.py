@@ -1073,10 +1073,15 @@ def resolve_palette(names: list[str], name: str) -> int | None:
     return None
 
 
+def palette_stops_or_none(name: str) -> list[list[int]] | None:
+    """Gradient stops for a built-in or ★ palette, or None if unknown."""
+    plain = name[2:] if name.startswith("★ ") else name
+    return PALETTE_STOPS.get(name) or PALETTE_STOPS.get(plain)
+
+
 def stops_for(name: str) -> list[list[int]]:
     """Approximate gradient stops for a built-in or ★ palette."""
-    plain = name[2:] if name.startswith("★ ") else name
-    return PALETTE_STOPS.get(name) or PALETTE_STOPS.get(plain) or [[255, 170, 90], [255, 255, 255]]
+    return palette_stops_or_none(name) or [[255, 170, 90], [255, 255, 255]]
 
 
 def blend_colors(family_colors: list[list[int]], palette_colors: list[list[int]]) -> list[list[int]]:
@@ -1886,15 +1891,6 @@ def _hue_bucket(rgb: list[int]) -> str:
     return "pink"
 
 
-def _resolve_palette(name: str) -> list[list[int]] | None:
-    """Resolve a palette name to RGB stops. Returns None if unresolvable."""
-    if name in PALETTES:
-        return [resolve_color(c) for c in PALETTES[name]]
-    if name in CUSTOM_PALETTES:
-        return [resolve_color(c) for c in CUSTOM_PALETTES[name]]
-    return None
-
-
 def season_palette_score(
     name: str,
     pool: list[list[int]],
@@ -1916,7 +1912,7 @@ def season_palette_score(
 
     Returns -999999 for unresolvable palettes.
     """
-    palette = stops_for(name)
+    palette = palette_stops_or_none(name)
     if not palette:
         return -999999
 
@@ -1975,95 +1971,20 @@ def _season_palette_candidates(
     return filtered
 
 
-def _score_season_palette(
-    name: str,
-    holiday_id: str,
-    options: dict,
-) -> float:
-    """Score a palette candidate for season_palette use. Higher = better.
-
-    Scoring:
-      * Purity of stops — fewer unique colors scores higher (purer).
-      * Coverage — more distinct hue buckets scores higher.
-      * Near-black stops penalized unless black is in the pool.
-      * Christmas requires ≥2 distinct festive kinds (red/green/white).
-
-    Returns -999999 for unresolvable palettes.
-    """
-    palette = _resolve_palette(name)
-    if palette is None:
-        return -999999
-
-    pool_colors = options.get(CONF_STATIC_COLORS_PAL, {}).get(holiday_id, [])
-    pool_rgbs = [resolve_color(c) for c in pool_colors]
-    has_black = any(sum(c) == 0 for c in pool_rgbs)
-
-    # Purity: fewer unique colors = purer (more solid-like).
-    unique_colors = len(set(tuple(c) for c in palette))
-    purity = 10.0 / (1.0 + unique_colors)
-
-    # Coverage: more distinct hue buckets = better coverage.
-    hue_buckets = len({_hue_bucket(c) for c in palette})
-    coverage = 5.0 * hue_buckets
-
-    # Near-black penalty: penalize near-black stops unless black is in pool.
-    near_black = sum(1 for c in palette if sum(c) < 60 and not has_black)
-    black_penalty = -5.0 * near_black
-
-    score = purity + coverage + black_penalty
-
-    # Christmas festive rule: need ≥2 distinct festive kinds.
-    if holiday_id == "christmas":
-        kinds = festive_kinds(palette)
-        if len(kinds) < 2:
-            score -= 50.0
-
-    return score
-
-
-def _three_distinct_pool_colors(
-    holiday_id: str,
-    options: dict,
-) -> list[list[int]]:
-    """Pick up to three distinct colors from the holiday's pool, honoring
-    the Christmas festive rule (≥2 festive kinds when possible)."""
-    pool = options.get(CONF_STATIC_COLORS_PAL, {}).get(holiday_id, [])
-    if not pool:
-        pool = DEFAULT_OPTIONS.get(CONF_STATIC_COLORS_PAL, {}).get(holiday_id, [])
-    colors: list[list[int]] = []
-    seen: set = set()
-    for entry in pool:
-        c = resolve_color(entry)
-        key = tuple(c)
-        if key not in seen:
-            seen.add(key)
-            colors.append(c)
-        if len(colors) >= 3:
-            break
-    # Christmas festive rule: prefer red+green+white if available.
-    if holiday_id == "christmas" and len(colors) >= 2:
-        festive = [c for c in colors if color_kind(c) in FESTIVE_KINDS]
-        if len(festive) >= 2:
-            colors = festive[:3]
-    # Pad with white if needed.
-    while len(colors) < 3:
-        colors.append([255, 255, 255])
-    return colors[:3]
-
-
 def plan_season_palette(
     settings: dict | None,
     snapshot: dict,
     holiday_id: str,
-    palettes: dict[str, list[list[int]]],
+    pool: list | None,
     *,
     options: dict | None = None,
     custom_palette_ids: dict[str, int] | None = None,
 ) -> dict:
     """Build an fx:34 per-segment palette WLED plan for the current season.
 
-    Scores candidate palettes via season_palette_score (closeness to the
-    holiday's stop colors, hue coverage, near-black penalty, Christmas
+    ``pool`` is the holiday's color pool: a list of color entries (names or
+    [r, g, b] triples). Scores candidate palettes via season_palette_score
+    (closeness to that pool, hue coverage, near-black penalty, Christmas
     festive rule), returns scored_candidates sorted descending so the
     scheduler can run its shuffle bag. Custom ★ palettes resolve on main
     only — skipped if not installed on main, never uploaded to main.
@@ -2080,6 +2001,17 @@ def plan_season_palette(
     """
     options = options or {}
     custom_palette_ids = custom_palette_ids or {}
+
+    # Resolve the pool entries (names like "red" or [r, g, b]) to RGB once,
+    # so scoring and seg col both use the same RGB colors.
+    pool_rgbs: list[list[int]] = []
+    seen_pool: set[tuple[int, int, int]] = set()
+    for entry in pool or []:
+        c = [int(v) for v in resolve_color(entry)]
+        key = tuple(c)
+        if key not in seen_pool:
+            seen_pool.add(key)
+            pool_rgbs.append(c)
 
     snapshot = ensure_saved_layout(settings, snapshot or {}, dry_run=True)
     state = snapshot.get("state", {})
@@ -2114,19 +2046,10 @@ def plan_season_palette(
     candidate_names = _season_palette_candidates(holiday_id, custom_palette_ids)
     scored: list[dict] = []
     for name in candidate_names:
-        pool = palettes.get(name, [])
-        score = season_palette_score(name, pool, holiday_id, options)
+        score = season_palette_score(name, pool_rgbs, holiday_id, options)
         if score > -999999:
-            # Pick up to 3 distinct colors from this palette's own colors.
-            pool_colors: list[list[int]] = []
-            seen: set[tuple[int, int, int]] = set()
-            for c in pool:
-                key = (int(c[0]), int(c[1]), int(c[2]))
-                if key not in seen:
-                    seen.add(key)
-                    pool_colors.append(list(c))
-                if len(pool_colors) >= 3:
-                    break
+            # Up to 3 distinct colors from the holiday pool (already RGB).
+            pool_colors = [list(c) for c in pool_rgbs[:3]]
             # Pad with white if fewer than 3 distinct colors.
             while len(pool_colors) < 3:
                 pool_colors.append([255, 255, 255])
