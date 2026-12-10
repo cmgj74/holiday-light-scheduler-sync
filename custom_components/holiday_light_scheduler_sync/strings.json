@@ -70,6 +70,7 @@
           "per_led_hosts": "Per-LED WLED hosts: holiday colors bulb by bulb (wins if a host is checked in both; ignored in season_palette mode)",
           "mirror_palettes": "Sync palettes to mirrored WLED hosts",
           "palette_auto_sync": "Auto-sync palette files to secondary WLED hosts",
+          "endpoint_wait_timeout": "Endpoint wait timeout (seconds, 10-300)",
           "season_palette_speed": "Season palette speed (0 = slowest, 255 = fastest)",
           "season_palette_intensity": "Intensity / Saturation",
           "library_source": "Look library source",

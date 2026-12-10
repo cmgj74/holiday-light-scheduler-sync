@@ -46,6 +46,7 @@ from .const import (
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
     CONF_MIRROR_BRIGHTNESS,
+    CONF_ENDPOINT_WAIT_TIMEOUT,
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     CONF_MORNING_ENABLED,
@@ -80,6 +81,11 @@ _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
 _ENDPOINT_WAIT_TIMEOUT_SECONDS = 90.0
 _ENDPOINT_POLL_INTERVAL_SECONDS = 5.0
 _ENDPOINT_HTTP_TIMEOUT_SECONDS = 4.0
+# A WLED that rebooted seconds ago can accept a state POST with HTTP 200
+# before its LED output is ready (observed: colors accepted but never shown,
+# strip stayed dark). Mirroring to a host this freshly booted waits one poll
+# cycle and confirms it is still up before painting.
+_JUST_BOOTED_UPTIME_SECONDS = 30.0
 
 # Mix mode rotates through these sub-modes, one per apply cycle, without
 # repeating until all have been used. Also used when several look modes are
@@ -830,17 +836,29 @@ class HolidayLightScheduler:
             "prepare": planned.get("prepare"),
         }
 
-    def _apply_endpoints(self) -> tuple[list[str], list[str]]:
-        """Endpoints this apply depends on: WLED hosts (main first) and the
-        light entities the Govee/Twinkly/Hue bridges will drive."""
+    def _endpoint_wait_timeout(self) -> float:
+        """Configured endpoint wait timeout in seconds (default 90)."""
+        try:
+            value = float(
+                self._options().get(
+                    CONF_ENDPOINT_WAIT_TIMEOUT,
+                    DEFAULT_OPTIONS[CONF_ENDPOINT_WAIT_TIMEOUT],
+                )
+            )
+        except (TypeError, ValueError):
+            return _ENDPOINT_WAIT_TIMEOUT_SECONDS
+        return max(_ENDPOINT_POLL_INTERVAL_SECONDS * 2, value)
+
+    def _apply_endpoints(self) -> tuple[str, list[str]]:
+        """Endpoints the main apply depends on: the main WLED host and the
+        light entities the Govee/Twinkly/Hue bridges will drive.
+
+        Secondary mirror hosts are NOT here: the main paints as soon as it is
+        live, and each mirror host gets its own bounded wait inside
+        ``_mirror`` (``_wait_for_mirror_host``) so a slow-booting secondary
+        never delays the main.
+        """
         options = self._options()
-        hosts = [str(self.coordinator.host)]
-        for entry in normalise_hosts(
-            list(options.get(CONF_MIRROR_HOSTS, []))
-            + [{"host": h["host"]} for h in options.get(CONF_PER_LED_HOSTS, [])]
-        ):
-            if entry["host"] not in hosts:
-                hosts.append(entry["host"])
         entity_ids: list[str] = []
         try:
             from .govee_bridge import target_entities as _govee_targets
@@ -862,19 +880,41 @@ class HolidayLightScheduler:
             pass
         seen: set[str] = set()
         unique = [e for e in entity_ids if not (e in seen or seen.add(e))]
-        return hosts, unique
+        return str(self.coordinator.host), unique
 
-    async def _wled_host_live(self, session: aiohttp.ClientSession, host: str) -> bool:
-        """True when a WLED controller answers /json/info."""
+    async def _wled_host_info(
+        self, session: aiohttp.ClientSession, host: str
+    ) -> dict | None:
+        """A WLED controller's /json/info, or None when it doesn't answer."""
         try:
-            await _get_json(
+            return await _get_json(
                 session,
                 f"http://{host}/json/info",
                 timeout=aiohttp.ClientTimeout(total=_ENDPOINT_HTTP_TIMEOUT_SECONDS),
             )
-            return True
         except Exception:  # noqa: BLE001 - any failure means "not live yet"
+            return None
+
+    async def _wled_host_live(self, session: aiohttp.ClientSession, host: str) -> bool:
+        """True when a WLED controller answers /json/info."""
+        return await self._wled_host_info(session, host) is not None
+
+    async def _host_settled(self, session: aiohttp.ClientSession, host: str) -> bool:
+        """True when a host is live and (if freshly booted) stays live.
+
+        A WLED that just power-cycled can answer HTTP with 200 before its LED
+        output is ready — state POSTs get accepted but the colors never show.
+        When the uptime is below the just-booted threshold, wait one poll
+        cycle and confirm it is still up before painting.
+        """
+        info = await self._wled_host_info(session, host)
+        if info is None:
             return False
+        uptime = float(info.get("uptime") or 0)
+        if uptime >= _JUST_BOOTED_UPTIME_SECONDS:
+            return True
+        await asyncio.sleep(_ENDPOINT_POLL_INTERVAL_SECONDS)
+        return await self._wled_host_info(session, host) is not None
 
     def _unavailable_entities(self, entity_ids: list[str]) -> list[str]:
         """Light entities that are missing or not in a usable state yet."""
@@ -886,45 +926,67 @@ class HolidayLightScheduler:
         return pending
 
     async def _wait_for_endpoints(self) -> bool:
-        """Wait (bounded) for the endpoints an apply depends on to come live.
+        """Wait (bounded) for the main WLED host and bridge lights to go live.
 
         Runs right after the switch entities are turned on. Polls every
-        ``_ENDPOINT_POLL_INTERVAL_SECONDS`` until every configured WLED host
-        answers /json/info and every bridge-driven light entity has a usable
-        state, or until ``_ENDPOINT_WAIT_TIMEOUT_SECONDS`` elapsed.
+        ``_ENDPOINT_POLL_INTERVAL_SECONDS`` until the main WLED host answers
+        /json/info (settled, see ``_host_settled``) and every bridge-driven
+        light entity has a usable state, or until the configured
+        ``endpoint_wait_timeout`` elapsed. Secondary mirror hosts are waited
+        for separately, per host, inside ``_mirror`` so they never delay the
+        main.
 
         Returns True when the main WLED host is live, so the apply can
         proceed. False means the main never came up and the apply should be
-        skipped. Secondary hosts and light entities still down at the
-        deadline only log a warning — the per-host error handling deals with
-        them individually.
+        skipped. Light entities still down at the deadline only log a warning
+        — the per-light error handling deals with them individually.
         """
         session = async_get_clientsession(self.hass)
-        hosts, entity_ids = self._apply_endpoints()
-        main_host = hosts[0]
-        deadline = dt_util.now() + timedelta(seconds=_ENDPOINT_WAIT_TIMEOUT_SECONDS)
+        main_host, entity_ids = self._apply_endpoints()
+        timeout = self._endpoint_wait_timeout()
+        deadline = dt_util.now() + timedelta(seconds=timeout)
         announced = False
         while True:
-            pending = [
-                f"wled:{h}" for h in hosts if not await self._wled_host_live(session, h)
-            ]
+            pending = []
+            if not await self._host_settled(session, main_host):
+                pending.append(f"wled:{main_host}")
             pending += [f"light:{e}" for e in self._unavailable_entities(entity_ids)]
             if not pending:
                 return True
             if dt_util.now() >= deadline:
                 _LOGGER.warning(
                     "Endpoints still not live after %.0fs; continuing anyway: %s",
-                    _ENDPOINT_WAIT_TIMEOUT_SECONDS,
+                    timeout,
                     ", ".join(pending),
                 )
                 return f"wled:{main_host}" not in pending
             if not announced:
                 _LOGGER.info(
                     "Waiting up to %.0fs for endpoints to come live: %s",
-                    _ENDPOINT_WAIT_TIMEOUT_SECONDS,
+                    timeout,
                     ", ".join(pending),
                 )
                 announced = True
+            await asyncio.sleep(_ENDPOINT_POLL_INTERVAL_SECONDS)
+
+    async def _wait_for_mirror_host(
+        self, session: aiohttp.ClientSession, host: str
+    ) -> bool:
+        """Wait (bounded) for one secondary mirror host to come live.
+
+        Called per host inside ``_mirror``: the main paints immediately, and
+        each secondary gets its own wait window so a slow-booting one only
+        delays its own mirror, not the show. Returns False at the deadline —
+        the caller logs and skips that host (the reachability poll recovers
+        it once it answers).
+        """
+        timeout = self._endpoint_wait_timeout()
+        deadline = dt_util.now() + timedelta(seconds=timeout)
+        while True:
+            if await self._host_settled(session, host):
+                return True
+            if dt_util.now() >= deadline:
+                return False
             await asyncio.sleep(_ENDPOINT_POLL_INTERVAL_SECONDS)
 
     async def _apply(self, force: bool = False, morning_window: bool = False) -> dict[str, Any]:
@@ -1134,6 +1196,18 @@ class HolidayLightScheduler:
             mode = host_entry.get("mode", "copy")
             try:
                 base = f"http://{host}"
+                # The main is already painted; give this secondary its own
+                # bounded window to come live (freshly powered plugs boot
+                # slowly) without delaying the show.
+                if not await self._wait_for_mirror_host(session, host):
+                    _LOGGER.warning(
+                        "Mirror host %s still offline after %.0fs; skipping"
+                        " (the reachability poll recovers it later)",
+                        host,
+                        self._endpoint_wait_timeout(),
+                    )
+                    self._unreachable_per_led_hosts.add(host)
+                    continue
                 # No separate unfreeze POST: an unfreeze on a per-LED host lets
                 # the Solid effect paint col[0] over every LED until the next
                 # POST lands (measured: ~300 ms solid-color flash). The copy

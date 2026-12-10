@@ -1,9 +1,10 @@
 """Tests for the bounded endpoint wait before an apply.
 
-After the switch entities turn on, _apply must wait for the WLED hosts and
-bridge-driven light entities to come live (freshly powered controllers take
-tens of seconds to boot), with a hard timeout: main WLED down at the deadline
-skips the apply; secondary endpoints only warn.
+After the switch entities turn on, _apply waits (bounded) for the MAIN WLED
+host and bridge-driven light entities to come live, then paints immediately —
+secondary mirror hosts each get their own per-host wait inside _mirror so a
+slow-booting secondary never delays the main. A main still down at the
+deadline skips the apply.
 """
 from __future__ import annotations
 
@@ -37,12 +38,14 @@ class EndpointWaitTests(unittest.TestCase):
         sched.hass = object()
         hosts_seen = []
 
-        async def fake_live(session, host):
+        # _host_settled: live unless the host is in hosts_down; a "settled"
+        # host reports a healthy (non-fresh) uptime.
+        async def fake_settled(session, host):
             hosts_seen.append(host)
             return host not in hosts_down.get("current", set())
 
         hosts_down = {"current": set()}
-        sched._wled_host_live = fake_live
+        sched._host_settled = fake_settled
         sched._hosts_down = hosts_down
         sched._hosts_seen = hosts_seen
         sched._unavailable_entities = lambda ids: list(entity_ids.get("current") or [])
@@ -71,33 +74,36 @@ class EndpointWaitTests(unittest.TestCase):
         result, sleeps = self._run_wait(sched)
         self.assertTrue(result)
         self.assertEqual(sleeps, [])
+        # Only the main host is waited for here; secondaries are waited for
+        # per host inside _mirror.
+        self.assertEqual(sched._hosts_seen, ["192.168.1.230"])
 
-    def test_secondary_coming_back_waits_then_succeeds(self):
+    def test_secondary_down_does_not_delay_main_wait(self):
         sched = self._sched(["192.168.1.230", "192.168.1.241"], {"current": []})
-        # .241 is down for the first two polls, then comes back
-        original_live = sched._wled_host_live
-
-        async def live(session, host):
-            if host == "192.168.1.241" and len(sched._hosts_seen) < 4:
-                return False
-            return await original_live(session, host)
-
-        sched._wled_host_live = live
+        sched._hosts_down["current"].add("192.168.1.241")
         result, sleeps = self._run_wait(sched)
         self.assertTrue(result)
-        self.assertGreaterEqual(len(sleeps), 1)
+        self.assertEqual(sleeps, [])  # no waiting on secondaries
 
     def test_timeout_with_main_down_returns_false(self):
         sched = self._sched(["192.168.1.230", "192.168.1.241"], {"current": []})
-        sched._hosts_down["current"] = {"192.168.1.230"}
+        sched._hosts_down["current"].add("192.168.1.230")
         result, _ = self._run_wait(sched)
         self.assertFalse(result)
 
-    def test_timeout_with_only_secondary_down_returns_true(self):
+    def test_main_coming_back_waits_then_succeeds(self):
         sched = self._sched(["192.168.1.230", "192.168.1.241"], {"current": []})
-        sched._hosts_down["current"] = {"192.168.1.241"}
-        result, _ = self._run_wait(sched)
+        # Main is down for the first two polls, then comes back
+        polls = {"n": 0}
+
+        async def settled(session, host):
+            polls["n"] += 1
+            return polls["n"] >= 3
+
+        sched._host_settled = settled
+        result, sleeps = self._run_wait(sched)
         self.assertTrue(result)
+        self.assertGreaterEqual(len(sleeps), 1)
 
     def test_unavailable_entity_blocks_until_timeout_but_main_wins(self):
         # A stuck-unavailable light entity logs a warning but does not skip
@@ -106,7 +112,17 @@ class EndpointWaitTests(unittest.TestCase):
         result, _ = self._run_wait(sched)
         self.assertTrue(result)
 
-    def test_endpoints_collect_main_mirror_and_per_led_hosts(self):
+    def test_configured_timeout_is_used(self):
+        sched = self._sched(["192.168.1.230"], {"current": []})
+        original = dict(sched._options())
+        sched._options = lambda: {**original, "endpoint_wait_timeout": 15}
+        sched._hosts_down["current"].add("192.168.1.230")
+        result, sleeps = self._run_wait(sched)
+        self.assertFalse(result)
+        # 15s timeout / 5s poll = 3 sleeps before the deadline
+        self.assertLessEqual(len(sleeps), 3)
+
+    def test_endpoints_collect_main_host_and_light_entities(self):
         sched = scheduler.HolidayLightScheduler.__new__(
             scheduler.HolidayLightScheduler
         )
@@ -119,12 +135,90 @@ class EndpointWaitTests(unittest.TestCase):
             "per_led_hosts": [{"host": "192.168.1.217"}],
         }
         sched.hass = object()
-        hosts, entity_ids = sched._apply_endpoints()
-        self.assertEqual(hosts[0], "192.168.1.230")
-        self.assertIn("192.168.1.241", hosts)
-        self.assertIn("192.168.1.217", hosts)
-        self.assertEqual(hosts.count("192.168.1.230"), 1)
+        main_host, entity_ids = sched._apply_endpoints()
+        self.assertEqual(main_host, "192.168.1.230")
         self.assertEqual(entity_ids, [])
+
+
+class MirrorHostWaitTests(unittest.TestCase):
+    """_wait_for_mirror_host: each secondary gets its own bounded wait."""
+
+    def _sched(self, options=None):
+        sched = scheduler.HolidayLightScheduler.__new__(
+            scheduler.HolidayLightScheduler
+        )
+        sched.coordinator = types.SimpleNamespace(host="192.168.1.230")
+        sched._options = lambda: options or {}
+        sched.hass = object()
+        return sched
+
+    def _run(self, sched, coro_factory, tick_seconds=5.0):
+        clock = {"now": NOW}
+
+        def fake_now():
+            return clock["now"]
+
+        sleeps = []
+
+        async def fake_sleep(seconds):
+            sleeps.append(seconds)
+            clock["now"] = clock["now"] + timedelta(seconds=tick_seconds)
+
+        fake_dt = types.SimpleNamespace(now=fake_now)
+        with patch.object(scheduler, "dt_util", fake_dt), \
+                patch.object(scheduler.asyncio, "sleep", fake_sleep):
+            return asyncio.run(coro_factory()), sleeps
+
+    def test_live_host_returns_true_immediately(self):
+        sched = self._sched()
+
+        async def settled(session, host):
+            return True
+
+        sched._host_settled = settled
+        session = object()
+
+        async def scenario():
+            return await sched._wait_for_mirror_host(session, "192.168.1.241")
+
+        result, sleeps = self._run(sched, scenario)
+        self.assertTrue(result)
+        self.assertEqual(sleeps, [])
+
+    def test_host_coming_back_waits_then_succeeds(self):
+        sched = self._sched()
+        polls = {"n": 0}
+
+        async def settled(session, host):
+            polls["n"] += 1
+            return polls["n"] >= 3
+
+        sched._host_settled = settled
+        session = object()
+
+        async def scenario():
+            return await sched._wait_for_mirror_host(session, "192.168.1.241")
+
+        result, sleeps = self._run(sched, scenario)
+        self.assertTrue(result)
+        self.assertEqual(sleeps, [5.0, 5.0])
+
+    def test_never_live_returns_false_at_deadline(self):
+        sched = self._sched({"endpoint_wait_timeout": 15})
+
+        async def settled(session, host):
+            return False
+
+        sched._host_settled = settled
+        session = object()
+
+        async def scenario():
+            return await sched._wait_for_mirror_host(session, "192.168.1.241")
+
+        result, sleeps = self._run(sched, scenario)
+        self.assertFalse(result)
+        # 15s timeout / 5s poll = at most 3 sleeps before the deadline
+        self.assertLessEqual(len(sleeps), 3)
 
 
 class ApplySkipTests(unittest.TestCase):

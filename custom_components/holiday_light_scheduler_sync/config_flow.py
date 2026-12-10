@@ -42,6 +42,7 @@ from .const import (
     CONF_MAX_MINUTES,
     CONF_MIRROR_HOSTS,
     CONF_MIRROR_BRIGHTNESS,
+    CONF_ENDPOINT_WAIT_TIMEOUT,
     CONF_MIRROR_PALETTES,
     CONF_MIN_MINUTES,
     CONF_MODE,
@@ -403,6 +404,11 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 description="Copy brightness from the main controller to secondary WLED hosts (copy mode). Turn off to keep each secondary's brightness independent — on/off, segments, effect, and palette still mirror.",
             ): bool,
             vol.Required(CONF_PALETTE_AUTO_SYNC, default=current[CONF_PALETTE_AUTO_SYNC]): bool,
+            vol.Required(
+                CONF_ENDPOINT_WAIT_TIMEOUT,
+                default=current[CONF_ENDPOINT_WAIT_TIMEOUT],
+                description="Seconds to wait after the switches turn on for WLED hosts and lights to come live (freshly powered controllers boot for tens of seconds). The main controller paints as soon as it is live; secondary mirrors each get their own wait.",
+            ): number(CONF_ENDPOINT_WAIT_TIMEOUT, 10, 300),
             vol.Required(CONF_LIBRARY_SOURCE, default=current[CONF_LIBRARY_SOURCE]): vol.In(LIBRARY_SOURCES),
             vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
         }

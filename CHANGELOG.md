@@ -1,4 +1,11 @@
 # Changelog
+
+## 0.5.4
+- Change: **the main paints immediately; secondaries follow** — the pre-apply endpoint wait now only covers the main WLED host and bridge-driven light entities. Each secondary mirror host gets its own bounded wait (`_wait_for_mirror_host`) inside `_mirror`, so a slow-booting secondary only delays its own mirror, never the main's look. A secondary still down at the deadline is skipped with a warning and recovered later by the reachability poll.
+- Add: **configurable endpoint wait timeout** — new `endpoint_wait_timeout` option (10–300 s, default 90) in the options flow.
+- Fix: **freshly-booted hosts are settled before painting** — a WLED that just power-cycled can answer HTTP with 200 before its LED output is ready (observed: per-LED colors accepted but never shown, strip stayed dark). Both the main wait and the per-mirror wait now require a host whose uptime is past 30 s (or one settle cycle confirming it stayed up) before POSTing colors.
+- Tests: 4 new tests — main-wait ignores secondaries, configured timeout honored, per-mirror wait (immediate live, wait-then-succeed, deadline skip). 276 tests.
+
 ## 0.5.3
 - Fix: **copy mirrors now show the main's whole look** — a multi-segment main (static/variegated partition the strip into many solid runs) is replicated per-LED onto copy hosts by sampling the main's colors proportionally onto their LED count (`replicate_main_look`); previously only the main's first segment was mirrored, so 2-segment+ looks lost all their colors on secondaries.
 - Fix: **copy hosts recover after a reboot** — the last mirrored payload is stored for copy hosts too (previously only per-LED hosts), and the reachability poll now covers both copy and per-LED hosts, re-sending the stored look when a host's uptime drops or it comes back after being unreachable.
