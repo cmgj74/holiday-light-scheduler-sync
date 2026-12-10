@@ -190,7 +190,10 @@ class HolidayLightScheduler:
         self._apply_lock = asyncio.Lock()
         self._last_apply_time: datetime | None = None
         self._last_palette_sync: datetime | None = None
-        self._palette_hash: str | None = None
+        # Last content hash each secondary actually received, so a host added
+        # later (or one that was offline during an earlier sync) still gets
+        # the files even when the main's palettes have not changed.
+        self._palette_host_hashes: dict[str, str] = {}
         self._palette_consecutive_failures: dict[str, int] = {}
         self._palette_last_failure: dict[str, datetime] = {}
         self._palette_sync_in_progress: bool = False
@@ -1936,14 +1939,17 @@ class HolidayLightScheduler:
     ) -> None:
         """Copy changed custom palette files to secondary controllers.
 
-        Throttled: skips entirely if less than 5 minutes since the last sync,
-        or if the main palette content hash is unchanged. Uses short (3s)
-        timeouts and gives up on a host after two consecutive failures until a
-        10-minute cooldown elapses. Per-LED hosts are excluded by the caller.
+        Throttled: skips entirely if less than 5 minutes since the last sync.
+        Uses short (3s) timeouts and gives up on a host after two consecutive
+        failures until a 10-minute cooldown elapses. Per-LED hosts are
+        excluded by the caller.
 
-        The content hash is only advanced when every host succeeds, so a host
-        that was offline or skipped is retried on the next cycle even if the
-        main palettes have not changed.
+        Per-host content tracking: a host is skipped only when it already has
+        the current palette set, so a host added later (or one that was
+        offline during earlier syncs) is caught up even though the main's
+        palettes have not changed. After a host receives files, its stored
+        last look is re-applied so a palette that was previously clamped to
+        the default takes effect immediately.
         """
         now = dt_util.now()
         if self._palette_sync_in_progress:
@@ -1977,12 +1983,15 @@ class HolidayLightScheduler:
             new_hash = hashlib.sha256(
                 b"".join(main_files[slot] for slot in sorted(main_files))
             ).hexdigest()
-            if self._palette_hash == new_hash:
-                self._last_palette_sync = now
-                return
 
             all_succeeded = True
             for host in hosts:
+                # Per-host content tracking: skip only hosts that already
+                # have the current palette set, so a host added later (or
+                # one that missed earlier syncs while offline) is caught up
+                # even though the main's palettes are unchanged.
+                if self._palette_host_hashes.get(host) == new_hash:
+                    continue
                 failures = self._palette_consecutive_failures.get(host, 0)
                 if failures >= 2:
                     last_fail = self._palette_last_failure.get(host)
@@ -2034,16 +2043,36 @@ class HolidayLightScheduler:
                     all_succeeded = False
                 else:
                     self._palette_consecutive_failures[host] = 0
+                    self._palette_host_hashes[host] = new_hash
                 if copied:
                     _LOGGER.info(
                         "Auto-synced %s palette file(s) to %s", copied, host
                     )
+                    # The host's current look may have been painted with a
+                    # clamped palette id before its files arrived; re-send
+                    # the stored payload so the palette takes effect now
+                    # instead of at the next look.
+                    stored = self._last_per_led_payload.get(host)
+                    if stored:
+                        try:
+                            async with session.post(
+                                f"http://{host}/json/state",
+                                json=stored,
+                                timeout=aiohttp.ClientTimeout(total=10),
+                            ) as response:
+                                response.raise_for_status()
+                            _LOGGER.info(
+                                "Re-applied last look to %s after palette sync",
+                                host,
+                            )
+                        except Exception as err:
+                            _LOGGER.warning(
+                                "Re-applying look to %s after palette sync"
+                                " failed: %s",
+                                host,
+                                err,
+                            )
 
-            # Only advance the hash when every host succeeded, so an offline or
-            # skipped host is retried on the next cycle even if main's palettes
-            # have not changed.
-            if all_succeeded:
-                self._palette_hash = new_hash
             self._last_palette_sync = now
         finally:
             self._palette_sync_in_progress = False

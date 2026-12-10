@@ -144,14 +144,23 @@ def _stub_homeassistant() -> None:
         {"async_get_clientsession": lambda hass=None: None},
     )
 
-    # aiohttp (scheduler.py imports it; tests never call it)
+    # aiohttp (scheduler.py imports it; tests may exercise /upload paths)
     class _ClientTimeout:
         def __init__(self, total=None):  # noqa: ARG002
             self.total = total
 
+    class _FormData:
+        def add_field(self, *a, **k):  # noqa: ARG002
+            pass
+
     _module(
         "aiohttp",
-        {"ClientSession": object, "ClientError": Exception, "ClientTimeout": _ClientTimeout},
+        {
+            "ClientSession": object,
+            "ClientError": Exception,
+            "ClientTimeout": _ClientTimeout,
+            "FormData": _FormData,
+        },
     )
 
     # homeassistant.helpers.event
@@ -311,10 +320,10 @@ class HueDebounceTests(unittest.TestCase):
 
 
 class PaletteSyncFailureTests(unittest.TestCase):
-    """Palette hash only advances when all hosts succeed; failures reset after cooldown.
-
-    A secondary that was offline during a sync must be retried on the next
-    cycle even if main's palettes have not changed.
+    """Per-host palette tracking: hosts are skipped only when they already
+    have the current set, so a host added later (or one that was offline
+    during earlier syncs) is caught up even if main's palettes are unchanged.
+    Failures reset after a cooldown.
     """
 
     def setUp(self):
@@ -323,10 +332,12 @@ class PaletteSyncFailureTests(unittest.TestCase):
         )
         self.sched._palette_consecutive_failures = {}
         self.sched._palette_last_failure = {}
-        self.sched._palette_hash = "abc123"
+        self.sched._palette_host_hashes = {}
         self.sched._last_palette_sync = None
         self.sched._palette_sync_in_progress = False
+        self.sched._last_per_led_payload = {}
         self.responses = {}
+        self.uploaded = []
 
     class _MockResponse:
         async def __aenter__(self):
@@ -339,7 +350,11 @@ class PaletteSyncFailureTests(unittest.TestCase):
             pass
 
     class _MockSession:
+        def __init__(self, test):
+            self._test = test
+
         def post(self, url, **kw):
+            self._test.uploaded.append(url)
             return PaletteSyncFailureTests._MockResponse()
 
     async def _run_sync(self, hosts):
@@ -360,21 +375,21 @@ class PaletteSyncFailureTests(unittest.TestCase):
 
         with unittest.mock.patch.object(scheduler, "_get_json", fake_get_json):
             await self.sched._sync_palette_files(
-                self._MockSession(), hosts, "http://main.local"
+                self._MockSession(self), hosts, "http://main.local"
             )
 
-    def test_hash_advances_when_all_hosts_succeed(self):
+    def test_host_hash_recorded_when_all_hosts_succeed(self):
         self.responses = {"192.168.1.10": {"n": 1, "palette": [[255, 0, 0]]}}
         asyncio.run(self._run_sync(["192.168.1.10"]))
-        self.assertNotEqual(self.sched._palette_hash, "abc123")
+        self.assertIn("192.168.1.10", self.sched._palette_host_hashes)
         self.assertEqual(
             self.sched._palette_consecutive_failures.get("192.168.1.10"), 0
         )
 
-    def test_hash_not_advanced_when_host_fails(self):
+    def test_host_hash_not_recorded_when_host_fails(self):
         self.responses = {"192.168.1.10": Exception("down")}
         asyncio.run(self._run_sync(["192.168.1.10"]))
-        self.assertEqual(self.sched._palette_hash, "abc123")
+        self.assertNotIn("192.168.1.10", self.sched._palette_host_hashes)
         self.assertEqual(
             self.sched._palette_consecutive_failures.get("192.168.1.10"), 1
         )
@@ -386,8 +401,7 @@ class PaletteSyncFailureTests(unittest.TestCase):
         self.assertEqual(
             self.sched._palette_consecutive_failures.get("192.168.1.10"), 2
         )
-        # Hash must not advance while any host is failing/skipped.
-        self.assertEqual(self.sched._palette_hash, "abc123")
+        self.assertNotIn("192.168.1.10", self.sched._palette_host_hashes)
 
     def test_cooldown_resets_failure_count_and_retries(self):
         self.responses = {"192.168.1.10": Exception("down")}
@@ -400,21 +414,61 @@ class PaletteSyncFailureTests(unittest.TestCase):
         self.sched._palette_last_failure[
             "192.168.1.10"
         ] = datetime.now() - timedelta(minutes=11)
-        # Host now succeeds → count resets, hash advances.
+        # Host now succeeds → count resets, its hash is recorded.
         self.responses = {"192.168.1.10": {"n": 1, "palette": [[255, 0, 0]]}}
         asyncio.run(self._run_sync(["192.168.1.10"]))
         self.assertEqual(
             self.sched._palette_consecutive_failures.get("192.168.1.10"), 0
         )
-        self.assertNotEqual(self.sched._palette_hash, "abc123")
+        self.assertIn("192.168.1.10", self.sched._palette_host_hashes)
+
+    def test_new_host_synced_even_when_content_unchanged(self):
+        # Host A syncs; its hash is recorded.
+        self.responses = {"192.168.1.10": {"n": 1, "palette": [[255, 0, 0]]}}
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        hash_a = self.sched._palette_host_hashes["192.168.1.10"]
+        # A newly added host B must be synced on the next cycle even though
+        # main's palettes have not changed (the old global-hash skip never
+        # would have). B's stored files differ from main's.
+        self.uploaded.clear()
+        self.responses["192.168.1.20"] = {"n": 2, "palette": [[0, 0, 255]]}
+        asyncio.run(self._run_sync(["192.168.1.10", "192.168.1.20"]))
+        self.assertEqual(self.sched._palette_host_hashes["192.168.1.10"], hash_a)
+        self.assertIn("192.168.1.20", self.sched._palette_host_hashes)
+        self.assertTrue(
+            any("192.168.1.20/upload" in u for u in self.uploaded),
+            self.uploaded,
+        )
+        # A was already current: no re-upload for it.
+        self.assertFalse(
+            any("192.168.1.10/upload" in u for u in self.uploaded),
+            self.uploaded,
+        )
+
+    def test_reapplies_stored_look_after_palette_upload(self):
+        self.sched._last_per_led_payload["192.168.1.10"] = {
+            "on": True,
+            "seg": [{"id": 0, "fx": 8, "pal": 189}],
+        }
+        # The host's stored file differs from main's → upload + re-apply.
+        self.responses = {
+            "192.168.1.10": {"n": "", "palette": []}
+        }
+        asyncio.run(self._run_sync(["192.168.1.10"]))
+        self.assertTrue(
+            any(
+                u == "http://192.168.1.10/json/state" for u in self.uploaded
+            ),
+            self.uploaded,
+        )
 
     def test_overlap_guard_skips_concurrent_sync(self):
         # Sync already in progress: second call returns immediately,
-        # no uploads attempted, hash unchanged.
+        # no uploads attempted, per-host hashes unchanged.
         self.sched._palette_sync_in_progress = True
         self.responses = {"192.168.1.10": {"n": 1, "palette": [[255, 0, 0]]}}
         asyncio.run(self._run_sync(["192.168.1.10"]))
-        self.assertEqual(self.sched._palette_hash, "abc123")
+        self.assertEqual(self.sched._palette_host_hashes, {})
         self.assertEqual(
             self.sched._palette_consecutive_failures.get("192.168.1.10", 0), 0
         )
