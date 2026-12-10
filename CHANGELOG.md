@@ -1,3 +1,6 @@
+## 0.5.18
+- Fix: **the Hue and Twinkly light multi-selects keep their saved selection** — both rendered unchecked (they were built without their stored default), and saving the options would silently wipe the selection. They now pre-check the configured lights. Your saved Hue selection was never lost in storage — only the dialog display was wrong.
+
 ## 0.5.17
 - Add: **"Holiday colors" for Hue bulbs** — a new pseudo-effect in the per-season Hue effect selectors. Instead of a bulb animation, the bridge deals one color per bulb from the holiday's pool via `rgb_color` (same shuffle-bag rules as the per-LED mirrors: pool exhausted before repeats, no two adjacent bulbs alike, festive mix enforced for Christmas). It's always offered, even when no bulb advertises native effects — previously the effect dropdown didn't render at all for such bulbs. Scenes still take priority when configured; real effects remain selectable alongside.
 

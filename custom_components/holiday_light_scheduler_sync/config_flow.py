@@ -434,9 +434,13 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         if govee_entity_schema is not None:
             fields[vol.Optional(CONF_GOVEE_ENTITIES, default=selected)] = govee_entity_schema
         if twinkly_entity_schema is not None:
-            fields[vol.Optional(CONF_TWINKLY_ENTITIES)] = twinkly_entity_schema
+            fields[vol.Optional(
+                CONF_TWINKLY_ENTITIES, default=current[CONF_TWINKLY_ENTITIES]
+            )] = twinkly_entity_schema
         if hue_entity_schema is not None:
-            fields[vol.Optional(CONF_HUE_ENTITIES)] = hue_entity_schema
+            fields[vol.Optional(
+                CONF_HUE_ENTITIES, default=current[CONF_HUE_ENTITIES]
+            )] = hue_entity_schema
         if switch_entity_schema is not None:
             fields[vol.Optional(CONF_SWITCH_ENTITIES, default=current[CONF_SWITCH_ENTITIES])] = switch_entity_schema
         # Mirror / per-LED host checkboxes: discovered WLED instances from HA,
