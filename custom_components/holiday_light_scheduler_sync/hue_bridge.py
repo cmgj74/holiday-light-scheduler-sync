@@ -16,7 +16,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_HUE_AUTO,
-    CONF_HUE_ENTITIES,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
@@ -45,10 +44,14 @@ def discover_hue_entities(hass: HomeAssistant) -> list[str]:
 
 
 def target_entities(hass: HomeAssistant, options: dict[str, Any]) -> list[str]:
-    """Return Hue target entities, respecting explicit selection over auto-discovery."""
+    """Return Hue target entities, respecting explicit selection over auto-discovery.
+
+    An explicit non-empty selection is respected exactly. An empty selection
+    falls through to auto-discovery (options are merged over DEFAULT_OPTIONS,
+    so key membership can't distinguish "explicitly empty" from the default).
+    """
     result: list[str] = normalise_entities(options)
-    if CONF_HUE_ENTITIES in options:
-        # User explicitly configured the entity list; respect it exactly.
+    if result:
         return result
     if options.get(CONF_HUE_AUTO, True):
         for entity_id in discover_hue_entities(hass):
@@ -120,8 +123,9 @@ class HueBridge:
         """Apply the configured Hue scene (if any) or Hue effect to Hue entities."""
         async with self._apply_lock:
             options = self._options
-            if not options.get(CONF_HUE_AUTO, True):
-                return
+            # CONF_HUE_AUTO only controls auto-discovery inside
+            # target_entities; explicitly configured scenes/effects still
+            # apply when it is off (matching the Govee/Twinkly bridges).
 
             if self._last_scene_time is not None:
                 elapsed = (dt_util.now() - self._last_scene_time).total_seconds()

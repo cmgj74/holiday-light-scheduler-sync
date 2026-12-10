@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_LIBRARY_SOURCE,
@@ -61,7 +62,7 @@ class HolidayLightCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=60),
         )
         self.host = host
-        self._custom_scanned = False
+        self._last_custom_scan: datetime | None = None
         self._library_cache: dict[str, dict[str, Any]] = {}
         self.custom_palette_ids: dict[str, int] = {}
 
@@ -140,7 +141,14 @@ class HolidayLightCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             fxdata = []
 
-        if not self._custom_scanned:
+        # Rescan periodically (not just once) so palettes added to (or removed
+        # from) the main controller after startup are picked up without a HA
+        # restart.
+        now = dt_util.now()
+        if self._last_custom_scan is None or (now - self._last_custom_scan) > timedelta(
+            minutes=10
+        ):
+            found: dict[str, int] = {}
             for slot in range(24):
                 try:
                     preset = await _get_json(session, f"{base}/palette{slot}.json")
@@ -148,8 +156,9 @@ class HolidayLightCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     continue
                 name = preset.get("n")
                 if isinstance(name, str) and name:
-                    self.custom_palette_ids[name] = 200 - slot
-            self._custom_scanned = True
+                    found[name] = 200 - slot
+            self.custom_palette_ids = found
+            self._last_custom_scan = now
 
         return {
             "settings": settings,

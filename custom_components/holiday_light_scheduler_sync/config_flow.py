@@ -128,6 +128,21 @@ def parse_palette_value(raw: str) -> list[list[int]]:
 from .twinkly_bridge import discover_twinkly_entities
 from .twinkly_effects import EFFECT_PREFIX, normalise_entities as normalise_twinkly_entities
 
+# Keys that may be conditionally omitted from the options schema (entity
+# selectors and effect/scene pickers rendered only when choices exist). On
+# submit, an absent key keeps its stored value so HA's dropped-field behavior
+# can't wipe existing config when discovery came up empty at render time.
+_CONDITIONAL_OPTION_KEYS: set[str] = {
+    CONF_GOVEE_ENTITIES,
+    CONF_TWINKLY_ENTITIES,
+    CONF_HUE_ENTITIES,
+    CONF_SWITCH_ENTITIES,
+    *[f"{SCENE_PREFIX}{season}" for season in SEASONS],
+    *[f"{EFFECT_PREFIX}{season}" for season in SEASONS],
+    *[f"{HUE_EFFECT_PREFIX}{season}" for season in SEASONS],
+    *[f"{HUE_SCENE_PREFIX}{season}" for season in SEASONS],
+}
+
 
 async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
     async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
@@ -224,7 +239,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         # with no choices). Preserved on submit so HA's dropped-field behavior
         # doesn't wipe existing values. Always-present fields (mirror_hosts,
         # per_led_hosts) are NOT in this set so clearing them works.
-        conditional_keys: set[str] = set()
         if user_input is not None:
             user_input = dict(user_input)
             # HA drops optional fields not in the schema from the submission.
@@ -232,31 +246,38 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             # (entity selectors/effects/scenes with no choices). Always-present
             # fields (mirror_hosts, per_led_hosts) must not be restored here so
             # that clearing them actually works.
-            for key in conditional_keys:
+            for key in _CONDITIONAL_OPTION_KEYS:
                 if key not in user_input:
                     user_input[key] = current.get(key)
             # Mirror hosts: multi_select returns a list of selected host strings.
-            # HA drops empty optional fields from the submission, so handle cleared.
-            mirror_selected = user_input.get(CONF_MIRROR_HOSTS, [])
-            if not mirror_selected:
-                user_input[CONF_MIRROR_HOSTS] = []
+            # If the field wasn't rendered (no WLED hosts discovered at render
+            # time), the key is absent — keep the stored config instead of
+            # wiping it. If it was rendered, an empty selection clears it.
+            mirror_selected = user_input.get(CONF_MIRROR_HOSTS)
+            if mirror_selected is None:
+                user_input[CONF_MIRROR_HOSTS] = current.get(CONF_MIRROR_HOSTS, [])
             else:
                 user_input[CONF_MIRROR_HOSTS] = [
                     {"host": h, "mode": "copy"} for h in mirror_selected
                 ]
 
-            # Per-LED hosts: multi_select returns a list of selected host strings.
-            per_led_selected = user_input.get(CONF_PER_LED_HOSTS, [])
-            if not per_led_selected:
-                user_input[CONF_PER_LED_HOSTS] = []
+            # Per-LED hosts: same render-presence handling as mirror hosts.
+            per_led_selected = user_input.get(CONF_PER_LED_HOSTS)
+            if per_led_selected is None:
+                user_input[CONF_PER_LED_HOSTS] = current.get(CONF_PER_LED_HOSTS, [])
             else:
                 user_input[CONF_PER_LED_HOSTS] = [
                     {"host": h, "mode": "per_led"} for h in per_led_selected
                 ]
 
-            # When season_palette is the look mode, per-LED hosts are overridden
-            # (ignored): season palettes apply full solid looks to all hosts.
-            if user_input.get(CONF_LOOK_MODE) == "season_palette":
+            # When season_palette is the only look mode, per-LED hosts are
+            # overridden (ignored): season palettes apply full solid looks to
+            # all hosts. CONF_LOOK_MODE is a multi-select, so it arrives as a
+            # list (a legacy string value is normalized here too).
+            look_modes = user_input.get(CONF_LOOK_MODE) or []
+            if isinstance(look_modes, str):
+                look_modes = [look_modes]
+            if look_modes == ["season_palette"]:
                 user_input[CONF_PER_LED_HOSTS] = []
             # Build static color palettes dict from per-season select fields
             palettes = dict(current.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]))
@@ -273,13 +294,15 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 palettes[season] = normalized
             for season in SEASONS:
                 key = f"{CONF_STATIC_COLORS_PAL}_{season}"
-                raw = user_input.pop(key, "")
+                raw = user_input.pop(key, None)
+                if raw is None:
+                    # Field not rendered; keep the stored palette.
+                    continue
                 if isinstance(raw, list):
                     # multi_select returns a list of selected color names
                     raw = ";".join(raw)
-                colors = parse_palette_value(raw)
-                if colors:
-                    palettes[season] = colors
+                # An empty selection clears the season's palette
+                palettes[season] = parse_palette_value(raw)
             user_input[CONF_STATIC_COLORS_PAL] = palettes
             # TimeSelector returns an HH:MM:SS string already, ready for JSON
             # storage in config entry options. No conversion needed.
@@ -384,19 +407,14 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_LIBRARY_URL, default=current[CONF_LIBRARY_URL]): str,
         }
         # Optional entity multi-selects: only add if we have choices.
-        conditional_keys.add(CONF_FAVORITE_EFFECTS)
         if govee_entity_schema is not None:
             fields[vol.Optional(CONF_GOVEE_ENTITIES, default=selected)] = govee_entity_schema
-            conditional_keys.add(CONF_GOVEE_ENTITIES)
         if twinkly_entity_schema is not None:
             fields[vol.Optional(CONF_TWINKLY_ENTITIES)] = twinkly_entity_schema
-            conditional_keys.add(CONF_TWINKLY_ENTITIES)
         if hue_entity_schema is not None:
             fields[vol.Optional(CONF_HUE_ENTITIES)] = hue_entity_schema
-            conditional_keys.add(CONF_HUE_ENTITIES)
         if switch_entity_schema is not None:
             fields[vol.Optional(CONF_SWITCH_ENTITIES, default=current[CONF_SWITCH_ENTITIES])] = switch_entity_schema
-            conditional_keys.add(CONF_SWITCH_ENTITIES)
         # Mirror / per-LED host checkboxes: discovered WLED instances from HA,
         # excluding the main controller host so it doesn't appear as its own mirror target.
         wled_hosts = discover_wled_hosts(self.hass)
@@ -427,7 +445,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 value = [value] if value.strip() else []
             if scene_schema is not None:
                 fields[vol.Optional(key, default=value)] = scene_schema
-                conditional_keys.add(key)
         twinkly_effects_choices: list[str] = []
         for entity_id in twinkly_choices:
             state = self.hass.states.get(entity_id)
@@ -444,7 +461,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 value = [value] if value.strip() else []
             if twinkly_effect_schema is not None:
                 fields[vol.Optional(key, default=value)] = twinkly_effect_schema
-                conditional_keys.add(key)
 
         hue_effects_choices: list[str] = []
         for entity_id in hue_choices:
@@ -462,7 +478,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 value = [value] if value.strip() else []
             if hue_effect_schema is not None:
                 fields[vol.Optional(key, default=value)] = hue_effect_schema
-                conditional_keys.add(key)
 
         # Hue scene choices per season: multi-select dropdown of Hue scene entities,
         # filtered to scenes that control at least one of the selected Hue lights.
@@ -475,7 +490,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                 value = [value] if value.strip() else []
             if hue_scene_schema is not None:
                 fields[vol.Optional(key, default=value)] = hue_scene_schema
-                conditional_keys.add(key)
 
         # Static color palette per season: multi-select dropdown of color names
         for season in SEASONS:

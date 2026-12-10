@@ -33,9 +33,22 @@ def library_sha256() -> str:
 
 
 def extract_app_version(html: str) -> str:
-    """Find the Eaveglow-Web version embedded in the served app bundle."""
-    match = re.search(r"\b\d+\.\d+\.\d+\b", html or "")
-    return match.group(0) if match else ""
+    """Find the Eaveglow-Web version embedded in the served app bundle.
+
+    Prefers a version anchored to a "version" keyword or a quoted string so
+    unrelated numeric triples (build metadata, copyright dates like
+    "2024.12.3") don't select the wrong library tag. As a last resort, a bare
+    triple is accepted only when its first component can't be a year.
+    """
+    html = html or ""
+    match = re.search(
+        r"version[\"'\s:=]+v?(\d{1,3}\.\d{1,3}\.\d{1,3})\b", html, re.IGNORECASE
+    )
+    if not match:
+        match = re.search(r"[\"']v?(\d{1,3}\.\d{1,3}\.\d{1,3})[\"']", html)
+    if not match:
+        match = re.search(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3})\b", html)
+    return match.group(1) if match else ""
 
 
 def library_url_for_version(version: str) -> str:

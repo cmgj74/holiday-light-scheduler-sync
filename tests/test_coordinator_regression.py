@@ -12,6 +12,7 @@ import asyncio
 import sys
 import types
 import unittest
+from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_file_location
 from unittest.mock import MagicMock, patch
@@ -53,11 +54,16 @@ class UpdateFailed(Exception):
 
 helpers.update_coordinator.DataUpdateCoordinator = DataUpdateCoordinator
 helpers.update_coordinator.UpdateFailed = UpdateFailed
+ha.util = types.ModuleType("homeassistant.util")
+ha.util.dt = types.ModuleType("homeassistant.util.dt")
+ha.util.dt.now = lambda *a, **k: datetime.now()
 sys.modules["homeassistant"] = ha
 sys.modules["homeassistant.core"] = ha.core
 sys.modules["homeassistant.helpers"] = helpers
 sys.modules["homeassistant.helpers.aiohttp_client"] = helpers.aiohttp_client
 sys.modules["homeassistant.helpers.update_coordinator"] = helpers.update_coordinator
+sys.modules["homeassistant.util"] = ha.util
+sys.modules["homeassistant.util.dt"] = ha.util.dt
 # -----------------------------------------------------------------------------
 
 

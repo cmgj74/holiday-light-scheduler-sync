@@ -568,5 +568,41 @@ class EnsureFestiveMixTests(unittest.TestCase):
         self.assertGreaterEqual(len(kinds & w.FESTIVE_KINDS), 2)
 
 
+class WledEffectNoSegmentsTests(unittest.TestCase):
+    """plan_wled_effect_no_segments applies a favorite effect by fx index."""
+
+    EFFECTS = ["Solid", "Breathe", "Wipe", "Twinklefox", "Sparkle"]
+
+    def _plan(self, effects=None, options=None):
+        return w.plan_wled_effect_no_segments(
+            {}, {"info": {"id": "christmas"}}, effects or self.EFFECTS, options=options
+        )
+
+    def test_applies_favorite_by_index(self):
+        result = self._plan(options={"favorite_effects": ["Twinklefox"]})
+        seg = result["payload"]["seg"][0]
+        self.assertEqual(seg["fx"], self.EFFECTS.index("Twinklefox"))
+        self.assertEqual(result["summary"], "wled effect: Twinklefox")
+
+    def test_no_favorites_still_applies_a_real_effect(self):
+        result = self._plan(options={})
+        seg = result["payload"]["seg"][0]
+        self.assertIn(seg["fx"], range(len(self.EFFECTS)))
+        # No bogus top-level "effect" key: WLED selects effects via seg.fx
+        self.assertNotIn("effect", result["payload"])
+
+    def test_ignores_favorites_missing_from_device(self):
+        result = self._plan(options={"favorite_effects": ["DoesNotExist"]})
+        seg = result["payload"]["seg"][0]
+        self.assertIn(seg["fx"], range(len(self.EFFECTS)))
+
+    def test_col_is_nested_color_arrays(self):
+        result = self._plan(options={"favorite_effects": ["Breathe"]})
+        col = result["payload"]["seg"][0]["col"]
+        self.assertEqual(len(col), 3)
+        for c in col:
+            self.assertEqual(len(c), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

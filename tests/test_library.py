@@ -35,6 +35,14 @@ class BundledLibraryTests(unittest.TestCase):
     def test_extract_controller_version(self):
         self.assertEqual(lib.extract_app_version("var x='1.6.2';"), "1.6.2")
         self.assertEqual(lib.extract_app_version("no version here"), "")
+        # Keyword-anchored and quoted matches win over unrelated numbers
+        self.assertEqual(
+            lib.extract_app_version('build=99.1.2; version="2.3.4"'), "2.3.4"
+        )
+        # A copyright-style date must not be mistaken for the app version
+        self.assertEqual(
+            lib.extract_app_version("© 2024.12.3 Acme Corp"), ""
+        )
 
     def test_library_url_for_version(self):
         self.assertEqual(

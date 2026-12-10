@@ -1,5 +1,18 @@
 # Changelog
 ||
+## 0.5.2
+- Fix: `wled_effect_no_segments` mode now actually applies the chosen effect — the payload sends the effect's numeric index as `seg.fx` (WLED ignores a top-level `"effect"` string key; the old payload painted solid white), with nested `col` arrays.
+- Fix: `wled_effect_no_segments` mode now uses the configured **favorite effects**: picks a random favorite that exists on the device, falling back to the full effect list when none are configured or none match.
+- Fix: options flow no longer wipes conditionally-rendered fields (entity selectors, per-season effect/scene picks) when discovery comes up empty at render time; `mirror_hosts` / `per_led_hosts` are only cleared when their field was actually rendered, not when WLED discovery failed.
+- Fix: multi-select `look_mode` comparison in the options flow — the per-LED override for `season_palette` now fires (it compared a list to a string, so it never did).
+- Fix: season color palettes can be cleared again (emptying a season's color multi-select previously kept the old palette).
+- Fix: auto-discovery works in the Govee / Twinkly / Hue bridges — `target_entities()` tested key membership against options merged over defaults (always true), so the auto toggle never discovered anything; an explicit non-empty selection still wins.
+- Fix: one unavailable Govee / Twinkly light no longer aborts the remaining lights — each `turn_on` call is individually error-handled (Hue already was).
+- Fix: Hue auto-discovery toggle no longer disables configured scenes/effects entirely; it only controls discovery (matching the other bridges).
+- Add: custom palette scan on the main controller re-runs every 10 minutes instead of once per HA start, so palettes added or removed later are picked up (deleted palettes now disappear too).
+- Fix: `extract_app_version()` anchors to a version keyword or quoted string and rejects year-shaped triples, so a copyright date in the served HTML can't select the wrong library tag.
+- Tests: new coverage for the favorite-effect planner (fx index mapping, fallbacks, payload shape) and version extraction; 257 tests.
+
 ## 0.5.1
 - Fix: `plan_season_palette()` now receives the holiday's actual color pool (the scheduler passed a season-keyed dict looked up by palette name, which always missed) — closeness scoring works again and segment `col` uses real pool colors instead of white ×3.
 - Fix: season-palette shuffle-bag rebuild no longer crashes (`scored[indices[0]][0]` → `["name"]`); `season_palette` mode previously threw on every rebuild.

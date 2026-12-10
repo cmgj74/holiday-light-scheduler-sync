@@ -2152,16 +2152,20 @@ def plan_wled_effect_no_segments(
 ) -> dict:
     """Pick a favorite WLED effect and return a WLED payload.
 
-    Uses the effect names already available from the coordinator
-    (data["effects"]). Selects one at random and builds a solid-color
-    payload that applies it without segment partitioning — the effect
-    name is passed as the "effect" parameter in the JSON/state request.
+    Reads ``favorite_effects`` from options and picks one at random; when no
+    favorite is configured (or none matches the device's list), falls back to
+    the full effect list from the coordinator (data["effects"]).
+
+    WLED selects effects by index, not name: the chosen name is mapped to its
+    position in the device's effect list and sent as seg.fx. Segment geometry
+    is left untouched — only fx/colors are changed, so the effect runs across
+    the existing segments without partitioning.
 
     Returns a dict shaped like other planners.
     """
     options = options or {}
     effects = effects or []
-    # Filter out empty strings and pick one at random
+    # Device effect list: index i in this list is WLED fx index i
     valid_effects = [e for e in effects if isinstance(e, str) and e.strip()]
     if not valid_effects:
         # Fall back to plan_look with a minimal effects list
@@ -2174,21 +2178,26 @@ def plan_wled_effect_no_segments(
             fxdata=options.get("fxdata", []),
             options=options,
         )
+    favorites = [
+        e for e in (options.get("favorite_effects") or [])
+        if isinstance(e, str) and e.strip()
+    ]
+    # Favorites that the device actually has; empty → use all effects
+    pool = [e for e in favorites if e in valid_effects] or valid_effects
     import random as _random
-    effect_name = _random.choice(valid_effects)
-    # WLED JSON/state effect payload
+    effect_name = _random.choice(pool)
+    fx_index = valid_effects.index(effect_name)
+    # WLED JSON/state effect payload: fx is the numeric effect index
     payload = {
         "on": True,
         "bri": int(options.get("brightness", 255)),
         "seg": [
             {
                 "id": 0,
-                "fx": 0,  # solid / no effect
-                "col": [255, 255, 255],  # white — effect overrides via WLED UI
-                "ss": 0,
+                "fx": fx_index,
+                "col": [[255, 255, 255], [0, 0, 0], [0, 0, 0]],
             }
         ],
-        "effect": effect_name,
     }
     return {
         "season": snapshot.get("info", {}).get("id", "normal"),
