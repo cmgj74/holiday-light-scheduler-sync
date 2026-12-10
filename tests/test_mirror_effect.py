@@ -360,3 +360,100 @@ class HueHolidayColorsTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PaletteRotationTests(unittest.TestCase):
+    """_rotate_season_palette cycles palettes; peeks don't consume."""
+
+    def _s(self):
+        s = _make_scheduler()
+        s._season_palette_bag = []
+        s._season_palette_bag_key = None
+        s._season_palette_last_used = {}
+        return s
+
+    @staticmethod
+    def _scored(names):
+        return [
+            {"name": n, "label": n, "score": 10 - i, "pool_colors": [[255, 0, 0]]}
+            for i, n in enumerate(names)
+        ]
+
+    def test_rotation_uses_each_palette_once_per_cycle(self):
+        s = self._s()
+        names = ["A", "B", "C"]
+        scored = self._scored(names)
+        picked = [
+            s._rotate_season_palette("christmas", scored, [], {})["name"]
+            for _ in range(3)
+        ]
+        self.assertEqual(sorted(picked), names)
+        # Bag empty: the next pick rebuilds and still returns a candidate.
+        self.assertIn(
+            s._rotate_season_palette("christmas", scored, [], {})["name"], names
+        )
+
+    def test_peek_does_not_consume_and_matches_real_pick(self):
+        s = self._s()
+        scored = self._scored(["A", "B", "C"])
+        peeked = s._rotate_season_palette(
+            "christmas", scored, [], {}, consume=False
+        )
+        real = s._rotate_season_palette("christmas", scored, [], {})
+        self.assertEqual(peeked["name"], real["name"])
+        # The rotation advanced for the next apply.
+        second = s._rotate_season_palette("christmas", scored, [], {})
+        self.assertNotEqual(real["name"], second["name"])
+
+    def test_rebuild_never_leads_with_last_used(self):
+        s = self._s()
+        scored = self._scored(["A", "B", "C"])
+        first = s._rotate_season_palette("christmas", scored, [], {})["name"]
+        s._season_palette_bag = []
+        s._season_palette_bag_key = None
+        second = s._rotate_season_palette("christmas", scored, [], {})["name"]
+        self.assertNotEqual(first, second)
+
+    def test_custom_palette_resolves_to_wled_id(self):
+        s = self._s()
+        scored = self._scored(["★ Peppermint"])
+        chosen = s._rotate_season_palette(
+            "christmas", scored, [], {"★ Peppermint": 189}
+        )
+        self.assertEqual(chosen["name"], "★ Peppermint")
+        self.assertEqual(chosen["palette_id"], 189)
+
+    def test_no_candidates_returns_none(self):
+        self.assertIsNone(self._s()._rotate_season_palette("christmas", [], [], {}))
+
+
+class WledEffectPaletteRotationTests(unittest.TestCase):
+    """_plan_wled_effect_mode applies the rotated palette to the payload."""
+
+    def test_plan_swaps_palette_and_summary(self):
+        s = _make_scheduler()
+        s._season_palette_bag = []
+        s._season_palette_bag_key = None
+        s._season_palette_last_used = {}
+        fake = {
+            "mode": "wled_effect_no_segments",
+            "summary": "wled effect: Colorloop (★ Peppermint)",
+            "palette_id": 189,
+            "palette_name": "★ Peppermint",
+            "scored_candidates": PaletteRotationTests._scored(
+                ["★ Evergreen & Gold", "★ Peppermint"]
+            ),
+            "pool_colors": [[255, 0, 0]],
+            "payload": {"seg": [{"id": 0, "pal": 189}, {"id": 1, "pal": 189}]},
+        }
+        orig = scheduler.plan_wled_effect_no_segments
+        scheduler.plan_wled_effect_no_segments = lambda *a, **k: fake
+        try:
+            result = s._plan_wled_effect_mode({}, {}, "christmas", None)
+        finally:
+            scheduler.plan_wled_effect_no_segments = orig
+        chosen = result["palette_name"]
+        self.assertIn(chosen, ("★ Evergreen & Gold", "★ Peppermint"))
+        self.assertTrue(result["summary"].endswith(f"({chosen})"))
+        for seg in result["payload"]["seg"]:
+            self.assertEqual(seg["pal"], result["palette_id"])

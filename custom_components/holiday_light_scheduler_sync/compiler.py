@@ -2248,10 +2248,18 @@ def plan_wled_effect_no_segments(
         if key not in seen_pool:
             seen_pool.add(key)
             pool_rgbs.append(c)
+    # Up to 3 distinct pool colors as the effect's base; white when the
+    # holiday has none.
+    base_colors = [list(c) for c in pool_rgbs[:3]]
+    while len(base_colors) < 3:
+        base_colors.append([255, 255, 255])
     palette_id = 0
     palette_name: str | None = None
+    # Score candidate palettes for this holiday, best first. The default
+    # pick is the top score; the scheduler rotates through these candidates
+    # so consecutive applies use different palettes.
+    scored_candidates: list[dict] = []
     if season:
-        # Score candidate palettes for this holiday; pick the best fit.
         candidates = _season_palette_candidates(
             season, custom_palette_ids or {}
         )
@@ -2263,16 +2271,20 @@ def plan_wled_effect_no_segments(
             key=lambda pair: pair[0],
             reverse=True,
         )
-        scored = [(score, name) for score, name in scored if score > -999999]
-        if scored:
-            palette_name = scored[0][1]
+        scored_candidates = [
+            {
+                "name": name,
+                "label": name,
+                "score": score,
+                "pool_colors": [list(c) for c in base_colors],
+            }
+            for score, name in scored
+            if score > -999999
+        ]
+        if scored_candidates:
+            palette_name = scored_candidates[0]["name"]
             if palette_name in (custom_palette_ids or {}):
                 palette_id = int(custom_palette_ids[palette_name])
-    # Up to 3 distinct pool colors as the effect's base; white when the
-    # holiday has none.
-    base_colors = [list(c) for c in pool_rgbs[:3]]
-    while len(base_colors) < 3:
-        base_colors.append([255, 255, 255])
     import random as _random
     effect_name = _random.choice(pool or valid_effects)
     fx_index = valid_effects.index(effect_name)
@@ -2338,6 +2350,7 @@ def plan_wled_effect_no_segments(
         "summary": summary,
         "palette_id": palette_id,
         "palette_name": palette_name,
+        "scored_candidates": scored_candidates,
         "pool_colors": base_colors,
         "payload": payload,
         "snapshot": snapshot,

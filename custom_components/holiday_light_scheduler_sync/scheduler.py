@@ -781,11 +781,15 @@ class HolidayLightScheduler:
         modes = _expand_look_modes(_selected_modes(options))
         if len(modes) == 1:
             planned = modes[0]
-            result = self._plan_mode(planned, data, options, season, rng)
+            result = self._plan_mode(
+                planned, data, options, season, rng, consume=False
+            )
         else:
             planned = self._peek_mix_mode(modes, rng)
             try:
-                result = self._plan_mode(planned, data, options, season, rng)
+                result = self._plan_mode(
+                    planned, data, options, season, rng, consume=False
+                )
             except Exception:
                 result = None
                 for fallback in modes:
@@ -793,7 +797,7 @@ class HolidayLightScheduler:
                         continue
                     try:
                         result = self._plan_mode(
-                            fallback, data, options, season, rng
+                            fallback, data, options, season, rng, consume=False
                         )
                         planned = fallback
                         break
@@ -801,7 +805,9 @@ class HolidayLightScheduler:
                         continue
             if result is None:
                 planned = "random"
-                result = self._plan_mode("random", data, options, season, rng)
+                result = self._plan_mode(
+                    "random", data, options, season, rng, consume=False
+                )
         return {
             "season": season,
             "modes": modes,
@@ -819,8 +825,13 @@ class HolidayLightScheduler:
         options: dict[str, Any],
         season: str,
         rng: random.Random,
+        *,
+        consume: bool = True,
     ) -> dict[str, Any]:
-        """Build the WLED plan for one look mode. Raises on planner failure."""
+        """Build the WLED plan for one look mode. Raises on planner failure.
+
+        ``consume=False`` (dry runs) peeks rotations without advancing them.
+        """
         if mode == "static":
             result = plan_static_colors(
                 data.get("settings", {}),
@@ -838,18 +849,12 @@ class HolidayLightScheduler:
                 options=options,
             )
         elif mode == "season_palette":
-            result = self._plan_season_palette_mode(data, options, season, rng)
+            result = self._plan_season_palette_mode(
+                data, options, season, rng, consume=consume
+            )
         elif mode == "wled_effect_no_segments":
-            result = plan_wled_effect_no_segments(
-                data.get("settings", {}),
-                data.get("snapshot", {}),
-                data.get("effects"),
-                options=options,
-                season=season,
-                pool=options.get(
-                    CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
-                ).get(season, []),
-                custom_palette_ids=data.get("custom_palette_ids", {}),
+            result = self._plan_wled_effect_mode(
+                data, options, season, rng, consume=consume
             )
         else:
             # "random" and any unknown mode: a look from the library.
@@ -866,12 +871,138 @@ class HolidayLightScheduler:
         result.setdefault("season", season)
         return result
 
+    def _rotate_season_palette(
+        self,
+        season: str,
+        scored: list[dict],
+        pool_colors: list,
+        custom_ids: dict[str, int],
+        *,
+        consume: bool = True,
+    ) -> dict | None:
+        """Pick the next holiday palette from the rotation shuffle bag.
+
+        Rotates through ``scored`` candidates so each apply uses a different
+        palette until all have been used, then rebuilds. The bag rebuilds
+        when the season, color pool, or custom palette set changes, and never
+        leads with the last-used palette. With ``consume=False`` (dry runs)
+        nothing is popped or persisted; a rebuild is seeded from the bag key
+        so the peek matches the later real apply.
+
+        Returns {"name", "palette_id", "pool_colors"} or None when there are
+        no candidates.
+        """
+        if not scored:
+            return None
+        pool_hash = hashlib.sha256(
+            json.dumps(pool_colors, sort_keys=True).encode()
+        ).hexdigest()[:16]
+        custom_hash = hashlib.sha256(
+            json.dumps(sorted(custom_ids.items()), sort_keys=True).encode()
+        ).hexdigest()[:16]
+        bag_key = (season, pool_hash, custom_hash)
+        rebuild = (
+            self._season_palette_bag_key != bag_key
+            or not self._season_palette_bag
+        )
+        if rebuild:
+            indices = list(range(len(scored)))
+            bag_rng = random.Random(f"{season}|{pool_hash}|{custom_hash}")
+            # Shuffle until the first index doesn't point at the last-used
+            # palette, so a fresh bag never repeats it.
+            for _ in range(10):
+                bag_rng.shuffle(indices)
+                first = scored[indices[0]]["name"]
+                if first != self._season_palette_last_used.get(season):
+                    break
+            if consume:
+                self._season_palette_bag = [str(i) for i in indices]
+                self._season_palette_bag_key = bag_key
+        # A peek works on a local copy of the bag order: freshly rebuilt when
+        # the stored bag was stale, otherwise the stored order as-is.
+        if not consume:
+            bag = (
+                [str(i) for i in indices]
+                if rebuild
+                else list(self._season_palette_bag)
+            )
+        else:
+            bag = self._season_palette_bag
+        index: int | None = None
+        while bag:
+            candidate = int(bag[0])
+            if consume:
+                bag.pop(0)
+            if 0 <= candidate < len(scored):
+                index = candidate
+                break
+        if index is None:
+            return None
+        entry = scored[index]
+        palette_id = 0
+        if entry["name"] in custom_ids:
+            palette_id = int(custom_ids[entry["name"]])
+        if consume:
+            self._season_palette_last_used[season] = entry["name"]
+        return {
+            "name": entry["name"],
+            "palette_id": palette_id,
+            "pool_colors": entry.get("pool_colors", []),
+        }
+
+    def _plan_wled_effect_mode(
+        self,
+        data: dict[str, Any],
+        options: dict[str, Any],
+        season: str,
+        rng: random.Random,
+        *,
+        consume: bool = True,
+    ) -> dict[str, Any]:
+        """Favorite WLED effect mode with holiday palette rotation.
+
+        Like season_palette, the holiday palette rotates through the scored
+        candidates on every apply instead of always using the top score.
+        """
+        result = plan_wled_effect_no_segments(
+            data.get("settings", {}),
+            data.get("snapshot", {}),
+            data.get("effects"),
+            options=options,
+            season=season,
+            pool=options.get(
+                CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
+            ).get(season, []),
+            custom_palette_ids=data.get("custom_palette_ids", {}),
+        )
+        chosen = self._rotate_season_palette(
+            season,
+            result.get("scored_candidates") or [],
+            result.get("pool_colors", []),
+            data.get("custom_palette_ids", {}),
+            consume=consume,
+        )
+        if chosen is not None:
+            palette_id = chosen["palette_id"]
+            palette_name = chosen["name"]
+            for seg in (result.get("payload") or {}).get("seg", []):
+                seg["pal"] = palette_id
+            result["palette_id"] = palette_id
+            result["palette_name"] = palette_name
+            # Summary is "wled effect: <name> (<palette>)" — swap the palette.
+            result["summary"] = (
+                result["summary"].split(" (")[0] + f" ({palette_name})"
+            )
+        return result
+
     def _plan_season_palette_mode(
         self,
         data: dict[str, Any],
         options: dict[str, Any],
         season: str,
         rng: random.Random,
+        *,
+        consume: bool = True,
     ) -> dict[str, Any]:
         """Season palette mode: fx:34 solid-palette WLED plan with scored
         candidates rotated through a shuffle bag, per-host palette ID
@@ -890,60 +1021,23 @@ class HolidayLightScheduler:
             custom_palette_ids=custom_ids,
         )
         scored = planned.get("scored_candidates", []) or []
-
-        # Shuffle bag: rotate through scored candidates so each apply
-        # uses a different palette until all have been used, then
-        # rebuild. Rebuild when the season, color pool, or custom
-        # palette set changes.
-        pool_hash = hashlib.sha256(
-            json.dumps(planned.get("pool_colors", []), sort_keys=True).encode()
-        ).hexdigest()[:16]
-        custom_hash = hashlib.sha256(
-            json.dumps(sorted(custom_ids.items()), sort_keys=True).encode()
-        ).hexdigest()[:16]
-        bag_key = (season, pool_hash, custom_hash)
-        rebuild = (
-            self._season_palette_bag_key != bag_key
-            or not self._season_palette_bag
+        chosen = self._rotate_season_palette(
+            season,
+            scored,
+            planned.get("pool_colors", []),
+            custom_ids,
+            consume=consume,
         )
-        if rebuild:
-            last_used = self._season_palette_last_used.get(season)
-            indices = list(range(len(scored)))
-            # Shuffle until the first index doesn't point at the
-            # last-used palette, so a fresh bag never repeats it.
-            for _ in range(10):
-                if not scored:
-                    break
-                rng.shuffle(indices)
-                first_name = scored[indices[0]]["name"]
-                if first_name != last_used:
-                    break
-            self._season_palette_bag = [str(i) for i in indices]
-            self._season_palette_bag_key = bag_key
-
-        chosen_index = None
-        while self._season_palette_bag:
-            chosen_index = int(self._season_palette_bag.pop(0))
-            if 0 <= chosen_index < len(scored):
-                break
-            chosen_index = None
-
-        # Resolve the chosen palette: label, pool colors, WLED palette id.
-        if chosen_index is None or not scored:
+        if chosen is None:
             chosen_palette_label = season
             chosen_summary = f"season palette: {season} (fallback)"
             resolved_palette_id = 0
             resolved_pool_colors: list[list[int]] = []
         else:
-            chosen_entry = scored[chosen_index]
-            chosen_name = chosen_entry["name"]
-            chosen_palette_label = chosen_name
-            chosen_summary = f"season palette: {chosen_name}"
-            resolved_palette_id = 0
-            if chosen_name in custom_ids:
-                resolved_palette_id = int(custom_ids[chosen_name])
-            resolved_pool_colors = chosen_entry.get("pool_colors", [])
-            self._season_palette_last_used[season] = chosen_palette_label
+            chosen_palette_label = chosen["name"]
+            chosen_summary = f"season palette: {chosen['name']}"
+            resolved_palette_id = chosen["palette_id"]
+            resolved_pool_colors = chosen["pool_colors"]
 
         # Apply the chosen palette's id and three pool colors to each segment.
         # sx/ix (speed/intensity) are set per-segment by apply_palette_to_segments
