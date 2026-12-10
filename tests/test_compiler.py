@@ -645,6 +645,47 @@ class WledEffectNoSegmentsTests(unittest.TestCase):
         for c in col:
             self.assertEqual(len(c), 3)
 
+    def test_season_sets_holiday_palette_and_pool_colors(self):
+        result = w.plan_wled_effect_no_segments(
+            {},
+            {"info": {"id": "christmas"}, "state": {"seg": [{"id": 0, "start": 0, "stop": 10}]}},
+            self.EFFECTS,
+            options={"favorite_effects": ["Twinklefox"]},
+            season="christmas",
+            pool=["red", "green"],
+        )
+        seg = result["payload"]["seg"][0]
+        self.assertEqual(seg["fx"], self.EFFECTS.index("Twinklefox"))
+        self.assertIsInstance(seg["pal"], int)
+        self.assertFalse(seg["frz"])
+        self.assertIn("wled effect: Twinklefox (", result["summary"])
+        # Base colors come from the holiday pool (RGB resolved)
+        flat = {tuple(c) for c in seg["col"]}
+        self.assertIn(tuple(w.resolve_color("red")), flat)
+
+    def test_every_segment_gets_palette(self):
+        snapshot = {
+            "info": {"id": "christmas"},
+            "state": {"seg": [
+                {"id": 0, "start": 0, "stop": 10},
+                {"id": 1, "start": 10, "stop": 20},
+                {"id": 2, "start": 20, "stop": 30},
+            ]},
+        }
+        result = w.plan_wled_effect_no_segments(
+            {}, snapshot, self.EFFECTS,
+            options={"favorite_effects": ["Sparkle"]},
+            season="christmas", pool=["red"],
+        )
+        for seg in result["payload"]["seg"]:
+            self.assertEqual(seg["pal"], result["palette_id"])
+
+    def test_no_season_stays_palette_neutral(self):
+        result = self._plan(options={"favorite_effects": ["Breathe"]})
+        seg = result["payload"]["seg"][0]
+        self.assertNotIn("pal", seg)
+        self.assertEqual(seg["col"], [[255, 255, 255], [0, 0, 0], [0, 0, 0]])
+
 
 if __name__ == "__main__":
     unittest.main()

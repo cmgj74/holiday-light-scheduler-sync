@@ -1,3 +1,6 @@
+## 0.5.10
+- Change: **favorite WLED effects now wear the holiday** — `wled_effect_no_segments` sets every segment's palette to the best-scoring palette for the active holiday (same scoring as season_palette mode, ★ custom palettes resolved when installed on main) and carries up to 3 holiday pool colors as the effect's base colors. Palette-driven effects (Colorful, chases, etc.) render in holiday colors; the summary shows the chosen palette, e.g. "wled effect: Colorful (C9 New)".
+
 ## 0.5.9
 - Change: **per-LED hosts always follow the per-LED rules** — no look mode may override them anymore. `season_palette` previously forced per-LED hosts into copy mode (they went flat red replicating the main's base colors) and the options flow silently wiped the per-LED host list when `season_palette` was the only checked look. Per-LED hosts now always get the shuffle-bag deal: distinct colors, no adjacent repeats, palette exhausted before repeats.
 - Fix: **wled_effect_no_segments paints every segment** — the planner sent `fx` to segment 0 only, leaving segments 1–N on their previous effect (observed: 19 of 20 segments stale). It now emits one segment update per existing segment from the device snapshot.

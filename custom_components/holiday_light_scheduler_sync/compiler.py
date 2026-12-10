@@ -2194,6 +2194,9 @@ def plan_wled_effect_no_segments(
     effects: list[str] | None,
     *,
     options: dict | None = None,
+    season: str | None = None,
+    pool: list | None = None,
+    custom_palette_ids: dict[str, int] | None = None,
 ) -> dict:
     """Pick a favorite WLED effect and return a WLED payload.
 
@@ -2205,6 +2208,13 @@ def plan_wled_effect_no_segments(
     position in the device's effect list and sent as seg.fx. Segment geometry
     is left untouched — only fx/colors are changed, so the effect runs across
     the existing segments without partitioning.
+
+    When ``season`` is given, every segment also gets the holiday's palette:
+    the top-scored palette for the holiday's color pool (same scoring as
+    season_palette mode; ★ custom palettes resolve only if installed on
+    main), and ``col`` carries up to 3 pool colors as the effect's base
+    colors. Without ``season``, the payload is palette-neutral (fixed white
+    base, segments keep their current palette).
 
     Returns a dict shaped like other planners.
     """
@@ -2228,33 +2238,94 @@ def plan_wled_effect_no_segments(
         if isinstance(e, str) and e.strip()
     ]
     # Favorites that the device actually has; empty → use all effects
+    color_pool = pool or []
     pool = [e for e in favorites if e in valid_effects] or valid_effects
+    pool_rgbs: list[list[int]] = []
+    seen_pool: set[tuple[int, int, int]] = set()
+    for entry in color_pool:
+        c = [int(v) for v in resolve_color(entry)]
+        key = tuple(c)
+        if key not in seen_pool:
+            seen_pool.add(key)
+            pool_rgbs.append(c)
+    palette_id = 0
+    palette_name: str | None = None
+    if season:
+        # Score candidate palettes for this holiday; pick the best fit.
+        candidates = _season_palette_candidates(
+            season, custom_palette_ids or {}
+        )
+        scored = sorted(
+            (
+                (season_palette_score(name, pool_rgbs, season, options), name)
+                for name in candidates
+            ),
+            key=lambda pair: pair[0],
+            reverse=True,
+        )
+        scored = [(score, name) for score, name in scored if score > -999999]
+        if scored:
+            palette_name = scored[0][1]
+            if palette_name in (custom_palette_ids or {}):
+                palette_id = int(custom_palette_ids[palette_name])
+    # Up to 3 distinct pool colors as the effect's base; white when the
+    # holiday has none.
+    base_colors = [list(c) for c in pool_rgbs[:3]]
+    while len(base_colors) < 3:
+        base_colors.append([255, 255, 255])
     import random as _random
-    effect_name = _random.choice(pool)
+    effect_name = _random.choice(pool or valid_effects)
     fx_index = valid_effects.index(effect_name)
     # WLED JSON/state effect payload: fx is the numeric effect index. Every
     # existing segment gets the same fx so none is left on a stale effect.
-    default_col = [[255, 255, 255], [0, 0, 0], [0, 0, 0]]
     segments = snapshot.get("state", {}).get("seg") or []
-    seg_updates = [
+    seg_updates: list[dict] = [
         {
             "id": seg.get("id", index),
             "fx": fx_index,
-            "col": default_col,
+            **(
+                {
+                    "pal": palette_id,
+                    "frz": False,
+                    "tt": 0,
+                    "col": [list(c) for c in base_colors],
+                }
+                if season
+                else {"col": [[255, 255, 255], [0, 0, 0], [0, 0, 0]]}
+            ),
         }
         for index, seg in enumerate(segments)
     ]
     if not seg_updates:
-        seg_updates = [{"id": 0, "fx": fx_index, "col": default_col}]
+        seg_updates = [{
+            "id": 0,
+            "fx": fx_index,
+            **(
+                {
+                    "pal": palette_id,
+                    "frz": False,
+                    "tt": 0,
+                    "col": [list(c) for c in base_colors],
+                }
+                if season
+                else {"col": [[255, 255, 255], [0, 0, 0], [0, 0, 0]]}
+            ),
+        }]
     payload = {
         "on": True,
         "bri": int(options.get("brightness", 255)),
         "seg": seg_updates,
     }
+    summary = f"wled effect: {effect_name}"
+    if season and palette_name:
+        summary += f" ({palette_name})"
     return {
-        "season": snapshot.get("info", {}).get("id", "normal"),
+        "season": season or snapshot.get("info", {}).get("id", "normal"),
         "mode": "wled_effect_no_segments",
-        "summary": f"wled effect: {effect_name}",
+        "summary": summary,
+        "palette_id": palette_id,
+        "palette_name": palette_name,
+        "pool_colors": base_colors,
         "payload": payload,
         "snapshot": snapshot,
         "payloads": [payload],

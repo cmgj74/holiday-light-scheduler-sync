@@ -712,6 +712,11 @@ class HolidayLightScheduler:
                 data.get("snapshot", {}),
                 data.get("effects"),
                 options=options,
+                season=season,
+                pool=options.get(
+                    CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
+                ).get(season, []),
+                custom_palette_ids=data.get("custom_palette_ids", {}),
             )
         else:
             # "random" and any unknown mode: a look from the library.
