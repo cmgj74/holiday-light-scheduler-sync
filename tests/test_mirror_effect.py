@@ -132,5 +132,73 @@ class PerLedRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls["colors"]), 5)
 
 
+class DryRunPredictionTests(unittest.IsolatedAsyncioTestCase):
+    """_predict_secondary_actions mirrors _mirror's routing decisions."""
+
+    def _scheduler(self):
+        s = _make_scheduler()
+        return s
+
+    def test_effect_look_followed_by_all_hosts(self):
+        s = self._scheduler()
+        result = {"payload": {"seg": [
+            {"id": 0, "fx": 34, "pal": 189, "sx": 100, "ix": 130},
+            {"id": 1, "fx": 34, "pal": 189, "sx": 100, "ix": 130},
+        ]}}
+        preds = s._predict_secondary_actions(
+            result,
+            {"mirror_hosts": [{"host": "1.1.1.1", "mode": "copy"}],
+             "per_led_hosts": [{"host": "2.2.2.2", "mode": "per_led"}]},
+            "christmas",
+        )
+        by_host = {p["host"]: p for p in preds}
+        self.assertIn("fx 34", by_host["1.1.1.1"]["action"])
+        self.assertIn("fx 34", by_host["2.2.2.2"]["action"])
+
+    def test_solid_multi_segment_routes_per_led_and_replication(self):
+        s = self._scheduler()
+        result = {"payload": {"seg": [
+            {"id": 0, "start": 0, "stop": 10, "col": [[255, 0, 0]]},
+            {"id": 1, "start": 10, "stop": 20, "col": [[0, 255, 0]]},
+        ]}}
+        preds = s._predict_secondary_actions(
+            result,
+            {"mirror_hosts": [{"host": "1.1.1.1", "mode": "copy"}],
+             "per_led_hosts": [{"host": "2.2.2.2", "mode": "per_led"}]},
+            "christmas",
+        )
+        by_host = {p["host"]: p for p in preds}
+        self.assertIn("replicates", by_host["1.1.1.1"]["action"])
+        self.assertIn("shuffle-bag", by_host["2.2.2.2"]["action"])
+        self.assertIn("christmas", by_host["2.2.2.2"]["action"])
+
+    def test_per_led_wins_over_copy_for_duplicate_hosts(self):
+        s = self._scheduler()
+        result = {"payload": {"seg": [{"id": 0, "fx": 0}]}}
+        preds = s._predict_secondary_actions(
+            result,
+            {"mirror_hosts": [{"host": "1.1.1.1", "mode": "copy"}],
+             "per_led_hosts": [{"host": "1.1.1.1", "mode": "per_led"}]},
+            "christmas",
+        )
+        self.assertEqual(len(preds), 1)
+        self.assertEqual(preds[0]["mode"], "per_led")
+
+    def test_planned_effect_detection(self):
+        s = self._scheduler()
+        self.assertEqual(
+            s._planned_effect({"payload": {"seg": [
+                {"fx": 34, "pal": 9, "sx": 100, "ix": 120},
+                {"fx": 34, "pal": 9, "sx": 100, "ix": 120},
+            ]}}),
+            {"fx": 34, "pal": 9, "sx": 100, "ix": 120},
+        )
+        self.assertIsNone(s._planned_effect({"payload": {"seg": [{"fx": 0}]}}))
+        self.assertIsNone(s._planned_effect({"payload": {"seg": [
+            {"fx": 34, "pal": 9}, {"fx": 15, "pal": 9},
+        ]}}))
+        self.assertIsNone(s._planned_effect({"payload": {"seg": []}}))
+
+
 if __name__ == "__main__":
     unittest.main()

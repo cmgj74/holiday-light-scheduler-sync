@@ -8,7 +8,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .compiler import plan_look
 from .const import DEFAULT_OPTIONS, DOMAIN
 from .coordinator import HolidayLightCoordinator
 from .scheduler import HolidayLightScheduler
@@ -52,37 +51,35 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
         self._attr_unique_id = f"{entry_id}_apply_dry_run"
 
     async def async_press(self) -> None:
-        await self.coordinator.async_request_refresh()
-        data = self.coordinator.data or {}
-        result = plan_look(
-            data.get("settings", {}),
-            data.get("library", {}),
-            data.get("snapshot", {}),
-            data.get("effects", []),
-            data.get("palettes", []),
-            data.get("fxdata", []),
-            options={**DEFAULT_OPTIONS, **self._scheduler.entry.options},
-            custom_palette_ids=data.get("custom_palette_ids", {}),
-        )
-        season = str(result.get("season") or "normal")
+        dry = await self._scheduler.async_dry_run()
+        result = dry["result"]
+        season = str(dry["season"] or "normal")
         scene_line = ""
         twinkly_line = ""
-        bridge = self.hass.data.get(DOMAIN, {}).get(self._scheduler.entry.entry_id, {}).get("bridge")
+        entry_id = self._scheduler.entry.entry_id
+        runtime = self.hass.data.get(DOMAIN, {}).get(entry_id, {})
+        bridge = runtime.get("bridge")
         if bridge is not None:
             options = {**DEFAULT_OPTIONS, **self._scheduler.entry.options}
             predicted = bridge.predict_scene(season, options)
             if predicted:
-                scene_line = f" Govee scene: {predicted}."
-        twinkly_bridge = self.hass.data.get(DOMAIN, {}).get(self._scheduler.entry.entry_id, {}).get("twinkly_bridge")
+                scene_line = f"\nGovee scene: {predicted}."
+        twinkly_bridge = runtime.get("twinkly_bridge")
         if twinkly_bridge is not None:
             options = {**DEFAULT_OPTIONS, **self._scheduler.entry.options}
             predicted = twinkly_bridge.predict_effect(season, options)
             if predicted:
-                twinkly_line = f" Twinkly effect: {predicted}."
-        message = (
-            f"Dry run for {self.coordinator.host}: {result['summary']} "
-            f"[{result['mode']}], season {season}.{scene_line}{twinkly_line}"
-        )
+                twinkly_line = f"\nTwinkly effect: {predicted}."
+        lines = [
+            f"Dry run for {self.coordinator.host} (nothing was applied):",
+            f"Season: {season} — look modes: {', '.join(dry['modes'])}",
+            f"Next apply ({dry['planned_mode']}): {result['summary']}",
+        ]
+        if dry["secondaries"]:
+            lines.append("Secondaries:")
+            for sec in dry["secondaries"]:
+                lines.append(f"  • {sec['host']} ({sec['mode']}): {sec['action']}")
+        message = "\n".join(lines) + scene_line + twinkly_line
         await self.hass.services.async_call(
             "persistent_notification",
             "create",

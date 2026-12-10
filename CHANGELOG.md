@@ -1,3 +1,6 @@
+## 0.5.14
+- Change: **the dry-run button now reports the real next apply** — it plans through the scheduler's actual mode logic (configured look modes, mix rotation peeked without consuming it, holiday detection) instead of always planning a library look, and the notification lists each configured secondary with what it would do at that apply: per-LED hosts follow the main's effect or get the shuffle-bag deal, copy hosts follow the effect, replicate a multi-segment solid look, or copy directly. Govee/Twinkly scene predictions kept.
+
 ## 0.5.13
 - Change: **copy mirrors run a uniform animated main look too** — when every main segment runs the same animated effect (favorite WLED effect, season palette), copy-mirror hosts now run that effect (same fx, palette, speed, intensity) instead of a frozen per-LED color snapshot. Mixed per-segment looks (library looks) and solid looks keep the existing replication behavior.
 

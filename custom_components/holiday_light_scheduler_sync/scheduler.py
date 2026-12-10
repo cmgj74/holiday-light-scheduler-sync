@@ -679,6 +679,139 @@ class HolidayLightScheduler:
         self._mix_bag_key = key
         return mode
 
+    def _peek_mix_mode(self, modes: list[str], rng: random.Random) -> str:
+        """The next mix sub-mode WITHOUT consuming it (dry runs must not
+        advance the rotation)."""
+        key = tuple(sorted(modes))
+        bag = [m for m in self._mix_bag if m in modes]
+        if self._mix_bag_key != key or not bag:
+            bag = list(modes)
+            rng.shuffle(bag)
+        return bag[0]
+
+    @staticmethod
+    def _planned_effect(result: dict[str, Any]) -> dict[str, int] | None:
+        """The effect the planned payload would put on the main.
+
+        Returns {fx, pal, sx, ix} when every planned segment update carries
+        the same non-zero fx; None for solid looks (fx 0 or unset) or mixed
+        per-segment effects.
+        """
+        segs = (result.get("payload") or {}).get("seg") or []
+        if not segs:
+            return None
+        keys = {
+            (
+                int(s.get("fx") or 0),
+                int(s.get("pal") or 0),
+                int(s.get("sx") or 128),
+                int(s.get("ix") or 128),
+            )
+            for s in segs
+        }
+        if len(keys) != 1:
+            return None
+        fx, pal, sx, ix = keys.pop()
+        if fx == 0:
+            return None
+        return {"fx": fx, "pal": pal, "sx": sx, "ix": ix}
+
+    def _predict_secondary_actions(
+        self, result: dict[str, Any], options: dict[str, Any], season: str
+    ) -> list[dict[str, str]]:
+        """What each configured secondary would do at the next apply.
+
+        Mirrors _mirror's routing decisions against the PLANNED result (not
+        the device's current state): per-LED hosts follow the main's effect
+        when one is planned, otherwise they get the shuffle-bag color deal;
+        copy hosts follow a uniform animated look, replicate a multi-segment
+        solid look per-LED, or copy a single-segment look directly.
+        """
+        hosts = normalise_hosts(
+            list(options.get(CONF_MIRROR_HOSTS, []))
+            + [
+                {"host": h["host"], "mode": "per_led"}
+                for h in options.get(CONF_PER_LED_HOSTS, [])
+            ]
+        )
+        effect = self._planned_effect(result)
+        seg_updates = (result.get("payload") or {}).get("seg") or []
+        predictions: list[dict[str, str]] = []
+        for host in hosts:
+            mode = host.get("mode", "copy")
+            if mode == "per_led":
+                if effect:
+                    action = (
+                        f"runs the main's effect fx {effect['fx']} "
+                        f"(palette id {effect['pal']}, speed {effect['sx']})"
+                    )
+                else:
+                    action = (
+                        f"per-LED shuffle-bag deal from the {season} colors "
+                        "(distinct colors, no adjacent repeats)"
+                    )
+            elif effect:
+                action = (
+                    f"runs the main's effect fx {effect['fx']} "
+                    f"(palette id {effect['pal']}, speed {effect['sx']})"
+                )
+            elif len(seg_updates) >= 2:
+                action = "replicates the main's colors per-LED (sampled)"
+            else:
+                action = "copies the main's effect and palette"
+            predictions.append({"host": host["host"], "mode": mode, "action": action})
+        return predictions
+
+    async def async_dry_run(self) -> dict[str, Any]:
+        """Plan the next look WITHOUT posting anything.
+
+        Returns the season, the selected look modes, the sub-mode a mix
+        would draw (without consuming the rotation), the full plan result,
+        and a prediction of what each secondary would do.
+        """
+        await self.coordinator.async_request_refresh()
+        data = dict(self.coordinator.data or {})
+        settings = data.get("settings", {}) or {}
+        holidays = holidays_from_library(data.get("library"), settings)
+        active = active_holiday(dt_util.now().date(), holidays, settings)
+        season = active["id"] if active else "normal"
+        data["season"] = season
+        options = self._options()
+        rng = random.Random()
+        modes = _expand_look_modes(_selected_modes(options))
+        if len(modes) == 1:
+            planned = modes[0]
+            result = self._plan_mode(planned, data, options, season, rng)
+        else:
+            planned = self._peek_mix_mode(modes, rng)
+            try:
+                result = self._plan_mode(planned, data, options, season, rng)
+            except Exception:
+                result = None
+                for fallback in modes:
+                    if fallback == planned:
+                        continue
+                    try:
+                        result = self._plan_mode(
+                            fallback, data, options, season, rng
+                        )
+                        planned = fallback
+                        break
+                    except Exception:
+                        continue
+            if result is None:
+                planned = "random"
+                result = self._plan_mode("random", data, options, season, rng)
+        return {
+            "season": season,
+            "modes": modes,
+            "planned_mode": planned,
+            "result": result,
+            "secondaries": self._predict_secondary_actions(
+                result, options, season
+            ),
+        }
+
     def _plan_mode(
         self,
         mode: str,
