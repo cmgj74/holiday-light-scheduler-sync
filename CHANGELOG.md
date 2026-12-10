@@ -1,3 +1,8 @@
+## 0.5.9
+- Change: **per-LED hosts always follow the per-LED rules** — no look mode may override them anymore. `season_palette` previously forced per-LED hosts into copy mode (they went flat red replicating the main's base colors) and the options flow silently wiped the per-LED host list when `season_palette` was the only checked look. Per-LED hosts now always get the shuffle-bag deal: distinct colors, no adjacent repeats, palette exhausted before repeats.
+- Fix: **wled_effect_no_segments paints every segment** — the planner sent `fx` to segment 0 only, leaving segments 1–N on their previous effect (observed: 19 of 20 segments stale). It now emits one segment update per existing segment from the device snapshot.
+- Change: **removed the legacy look-mode `select` entity** (random/exact/adapted dropdown, retired in 0.5.7 by the options-flow checkbox). The platform is gone; existing entries keep the legacy `mode` fallback in stored options until the next save.
+
 ## 0.5.8
 - Remove "Mix" from the look-mode choices: checking 2+ modes already rotates between them each apply (stored "mix" options keep working).
 - Fix: import CONF_ADAPT_LIBRARY in config_flow (options dialog crashed with HTTP 500).

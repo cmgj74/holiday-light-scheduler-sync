@@ -279,15 +279,6 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                     {"host": h, "mode": "per_led"} for h in per_led_selected
                 ]
 
-            # When season_palette is the only look mode, per-LED hosts are
-            # overridden (ignored): season palettes apply full solid looks to
-            # all hosts. CONF_LOOK_MODE is a multi-select, so it arrives as a
-            # list (a legacy string value is normalized here too).
-            look_modes = user_input.get(CONF_LOOK_MODE) or []
-            if isinstance(look_modes, str):
-                look_modes = [look_modes]
-            if look_modes == ["season_palette"]:
-                user_input[CONF_PER_LED_HOSTS] = []
             # adapt_library is conditionally rendered (only when "Play
             # library looks" is checked). When not rendered, keep the stored
             # value so unchecking a look mode can't silently flip the flag.

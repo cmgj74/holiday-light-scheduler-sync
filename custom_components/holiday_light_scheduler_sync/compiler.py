@@ -2232,17 +2232,24 @@ def plan_wled_effect_no_segments(
     import random as _random
     effect_name = _random.choice(pool)
     fx_index = valid_effects.index(effect_name)
-    # WLED JSON/state effect payload: fx is the numeric effect index
+    # WLED JSON/state effect payload: fx is the numeric effect index. Every
+    # existing segment gets the same fx so none is left on a stale effect.
+    default_col = [[255, 255, 255], [0, 0, 0], [0, 0, 0]]
+    segments = snapshot.get("state", {}).get("seg") or []
+    seg_updates = [
+        {
+            "id": seg.get("id", index),
+            "fx": fx_index,
+            "col": default_col,
+        }
+        for index, seg in enumerate(segments)
+    ]
+    if not seg_updates:
+        seg_updates = [{"id": 0, "fx": fx_index, "col": default_col}]
     payload = {
         "on": True,
         "bri": int(options.get("brightness", 255)),
-        "seg": [
-            {
-                "id": 0,
-                "fx": fx_index,
-                "col": [[255, 255, 255], [0, 0, 0], [0, 0, 0]],
-            }
-        ],
+        "seg": seg_updates,
     }
     return {
         "season": snapshot.get("info", {}).get("id", "normal"),

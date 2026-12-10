@@ -1151,19 +1151,15 @@ class HolidayLightScheduler:
     async def _mirror(self, data: dict[str, Any], result: dict[str, Any] | None = None) -> None:
         load_palette_stops(data.get("library", {}))
         options = self._options()
-        # When mix lands on season_palette, per-LED hosts are overridden for
-        # this apply only: they get the same main palette payload as every
-        # other host instead of a per-LED repaint.
-        override_per_led = (
-            result is not None
-            and result.get("mode") == "season_palette"
-        )
+        # Per-LED hosts always follow the per-LED color rules (shuffle-bag
+        # deal: distinct colors, no adjacent repeats, palette exhausted
+        # before repeats) — no mode may override them.
         hosts = normalise_hosts(
             list(options.get(CONF_MIRROR_HOSTS, []))
             + [
                 {
                     "host": h["host"],
-                    "mode": "per_led" if not override_per_led else "copy",
+                    "mode": "per_led",
                 }
                 for h in options.get(CONF_PER_LED_HOSTS, [])
             ]

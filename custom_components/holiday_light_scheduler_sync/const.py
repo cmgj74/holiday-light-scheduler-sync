@@ -134,4 +134,4 @@ DEFAULT_OPTIONS = {
     CONF_MORNING_MINUTES_BEFORE_SUNRISE: 30,
 }
 
-PLATFORMS = ["button", "number", "select", "sensor", "switch"]
+PLATFORMS = ["button", "number", "sensor", "switch"]
