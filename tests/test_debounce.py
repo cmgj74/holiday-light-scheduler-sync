@@ -676,7 +676,7 @@ class PerLedReachabilityPollTests(unittest.TestCase):
         scheduler.async_get_clientsession = lambda hass: session
 
         try:
-            await self.sched._poll_per_led_reachability(None)
+            await self.sched._poll_mirror_reachability(None)
         finally:
             self.sched._options = orig_options
             scheduler._get_json = orig_get_json
@@ -1308,6 +1308,11 @@ class MorningWindowApplyTests(unittest.TestCase):
             self.switch_on = on
 
         self.sched._set_switches = fake_set_switches
+
+        async def fake_wait_for_endpoints():
+            return True
+
+        self.sched._wait_for_endpoints = fake_wait_for_endpoints
         self.sched._options = lambda: {
             scheduler.CONF_CUTOFF_TIME: "01:00",
             scheduler.CONF_MIN_MINUTES: 5,

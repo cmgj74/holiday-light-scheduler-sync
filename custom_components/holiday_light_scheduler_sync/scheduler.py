@@ -60,12 +60,26 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import HolidayLightCoordinator, _get_json
-from .mirror import choose_palette_id, mirror_payload, normalise_hosts
+from .mirror import (
+    choose_palette_id,
+    mirror_payload,
+    normalise_hosts,
+    replicate_main_look,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 _APPLY_DEBOUNCE_SECONDS = 2.0
 _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
+
+# After turning the switch entities on, wait for the endpoints an apply
+# depends on (WLED controllers, light entities) to come back up: freshly
+# powered smart plugs take tens of seconds to boot their controllers, and
+# bridge-driven lights reconnect asynchronously. Without this wait the apply
+# runs while devices are still offline and gets skipped host-by-host.
+_ENDPOINT_WAIT_TIMEOUT_SECONDS = 90.0
+_ENDPOINT_POLL_INTERVAL_SECONDS = 5.0
+_ENDPOINT_HTTP_TIMEOUT_SECONDS = 4.0
 
 # Mix mode rotates through these sub-modes, one per apply cycle, without
 # repeating until all have been used. Also used when several look modes are
@@ -209,7 +223,7 @@ class HolidayLightScheduler:
     def async_start(self) -> None:
         self._enabled = True
         self._schedule_sunset()
-        self._schedule_per_led_reachability_poll()
+        self._schedule_mirror_reachability_poll()
         if self._options().get(CONF_MORNING_ENABLED):
             self._schedule_morning()
 
@@ -816,6 +830,103 @@ class HolidayLightScheduler:
             "prepare": planned.get("prepare"),
         }
 
+    def _apply_endpoints(self) -> tuple[list[str], list[str]]:
+        """Endpoints this apply depends on: WLED hosts (main first) and the
+        light entities the Govee/Twinkly/Hue bridges will drive."""
+        options = self._options()
+        hosts = [str(self.coordinator.host)]
+        for entry in normalise_hosts(
+            list(options.get(CONF_MIRROR_HOSTS, []))
+            + [{"host": h["host"]} for h in options.get(CONF_PER_LED_HOSTS, [])]
+        ):
+            if entry["host"] not in hosts:
+                hosts.append(entry["host"])
+        entity_ids: list[str] = []
+        try:
+            from .govee_bridge import target_entities as _govee_targets
+
+            entity_ids.extend(_govee_targets(self.hass, options))
+        except Exception:  # noqa: BLE001 - bridges are optional
+            pass
+        try:
+            from .twinkly_bridge import target_entities as _twinkly_targets
+
+            entity_ids.extend(_twinkly_targets(self.hass, options))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from .hue_bridge import target_entities as _hue_targets
+
+            entity_ids.extend(_hue_targets(self.hass, options))
+        except Exception:  # noqa: BLE001
+            pass
+        seen: set[str] = set()
+        unique = [e for e in entity_ids if not (e in seen or seen.add(e))]
+        return hosts, unique
+
+    async def _wled_host_live(self, session: aiohttp.ClientSession, host: str) -> bool:
+        """True when a WLED controller answers /json/info."""
+        try:
+            await _get_json(
+                session,
+                f"http://{host}/json/info",
+                timeout=aiohttp.ClientTimeout(total=_ENDPOINT_HTTP_TIMEOUT_SECONDS),
+            )
+            return True
+        except Exception:  # noqa: BLE001 - any failure means "not live yet"
+            return False
+
+    def _unavailable_entities(self, entity_ids: list[str]) -> list[str]:
+        """Light entities that are missing or not in a usable state yet."""
+        pending: list[str] = []
+        for entity_id in entity_ids:
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in ("unavailable", "unknown"):
+                pending.append(entity_id)
+        return pending
+
+    async def _wait_for_endpoints(self) -> bool:
+        """Wait (bounded) for the endpoints an apply depends on to come live.
+
+        Runs right after the switch entities are turned on. Polls every
+        ``_ENDPOINT_POLL_INTERVAL_SECONDS`` until every configured WLED host
+        answers /json/info and every bridge-driven light entity has a usable
+        state, or until ``_ENDPOINT_WAIT_TIMEOUT_SECONDS`` elapsed.
+
+        Returns True when the main WLED host is live, so the apply can
+        proceed. False means the main never came up and the apply should be
+        skipped. Secondary hosts and light entities still down at the
+        deadline only log a warning — the per-host error handling deals with
+        them individually.
+        """
+        session = async_get_clientsession(self.hass)
+        hosts, entity_ids = self._apply_endpoints()
+        main_host = hosts[0]
+        deadline = dt_util.now() + timedelta(seconds=_ENDPOINT_WAIT_TIMEOUT_SECONDS)
+        announced = False
+        while True:
+            pending = [
+                f"wled:{h}" for h in hosts if not await self._wled_host_live(session, h)
+            ]
+            pending += [f"light:{e}" for e in self._unavailable_entities(entity_ids)]
+            if not pending:
+                return True
+            if dt_util.now() >= deadline:
+                _LOGGER.warning(
+                    "Endpoints still not live after %.0fs; continuing anyway: %s",
+                    _ENDPOINT_WAIT_TIMEOUT_SECONDS,
+                    ", ".join(pending),
+                )
+                return f"wled:{main_host}" not in pending
+            if not announced:
+                _LOGGER.info(
+                    "Waiting up to %.0fs for endpoints to come live: %s",
+                    _ENDPOINT_WAIT_TIMEOUT_SECONDS,
+                    ", ".join(pending),
+                )
+                announced = True
+            await asyncio.sleep(_ENDPOINT_POLL_INTERVAL_SECONDS)
+
     async def _apply(self, force: bool = False, morning_window: bool = False) -> dict[str, Any]:
         if not force and not self._enabled:
             # A timer that fired after Stop (or one scheduled before it).
@@ -826,6 +937,15 @@ class HolidayLightScheduler:
             return self.last_result or {"skipped": "cutoff"}
         # Turn switches on at the very start of every apply (before painting lights)
         await self._set_switches(True)
+        # Freshly-powered controllers and reconnecting bridges need time to
+        # come back; wait (bounded) before planning and POSTing. A False
+        # return means the main WLED never came up — nothing to paint on.
+        if not await self._wait_for_endpoints():
+            _LOGGER.warning(
+                "Main WLED %s still offline after waiting; skipping apply",
+                self.coordinator.host,
+            )
+            return {"skipped": "main offline"}
         async with self._apply_lock:
             debounce_seconds = _APPLY_DEBOUNCE_FORCE_SECONDS if force else _APPLY_DEBOUNCE_SECONDS
             if self._last_apply_time is not None:
@@ -1034,6 +1154,21 @@ class HolidayLightScheduler:
                     await self._mirror_per_led(session, base, target_info, options, data, main_state, sync_brightness)
                     continue
 
+                # A multi-segment main look (static/variegated partition the
+                # strip into many solid runs) can't be carried by one
+                # segment: replicate it per-LED, sampling the main's colors
+                # proportionally onto this host's LEDs.
+                main_segments = [
+                    s
+                    for s in (main_state.get("seg") or [])
+                    if (s.get("stop") or 0) > (s.get("start") or 0)
+                ]
+                if len(main_segments) >= 2:
+                    await self._replicate_look(
+                        session, base, target_info, main_state, sync_brightness
+                    )
+                    continue
+
                 target_palettes = await _get_json(session, f"{base}/json/palettes")
                 names = [str(name) for name in target_palettes if isinstance(name, str)]
                 target_custom: dict[str, int] = {}
@@ -1058,12 +1193,45 @@ class HolidayLightScheduler:
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as response:
                     response.raise_for_status()
+                # Keep the mirrored payload for restart recovery: the
+                # reachability poll re-sends it if this host reboots. A stale
+                # per-LED prepare would repaint the whole strip Solid first,
+                # so drop it.
+                self._last_per_led_prepare.pop(host, None)
+                self._last_per_led_payload[host] = payload
+                await self._persist_state()
                 if sync_palettes:
                     _LOGGER.info("Mirrored look to %s (palette %s)", host, palette_id)
                 else:
                     _LOGGER.info("Mirrored look to %s (palette unchanged)", host)
             except Exception as err:
                 _LOGGER.warning("Mirror failed for %s: %s", host, err)
+
+    async def _replicate_look(
+        self,
+        session: aiohttp.ClientSession,
+        base: str,
+        target_info: dict,
+        main_state: dict,
+        sync_brightness: bool,
+    ) -> None:
+        """Replicate the main's multi-segment look onto a copy host, per-LED.
+
+        Samples the main's segment colors proportionally onto the host's LED
+        count (replicate_main_look) and paints them via the shared per-LED
+        machinery, so a 20-segment static look shows all of its colors on a
+        1-segment secondary instead of just the main's first segment.
+        """
+        led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
+        rgb_colors = replicate_main_look(main_state, led_count)
+        if not rgb_colors:
+            _LOGGER.warning(
+                "Main look has no usable segments; skipping replication to %s", base
+            )
+            return
+        await self._post_led_colors(
+            session, base, target_info, rgb_colors, sync_brightness, main_state
+        )
 
     async def _mirror_per_led(
         self,
@@ -1120,6 +1288,37 @@ class HolidayLightScheduler:
         # Ensure Christmas output has at least 2 distinct festive kinds
         # (red/green/white), per the festive_mix toggle.
         rgb_colors = ensure_festive_mix(rgb_colors, palette_colors, season, options)
+
+        await self._post_led_colors(
+            session, base, target_info, rgb_colors, sync_brightness, main_state
+        )
+
+    async def _post_led_colors(
+        self,
+        session: aiohttp.ClientSession,
+        base: str,
+        target_info: dict,
+        rgb_colors: list[list[int]],
+        sync_brightness: bool,
+        main_state: dict | None = None,
+    ) -> None:
+        """Paint one LED color per position on a secondary host.
+
+        Uses WLED's per-LED control array ("i": [start, "RRGGBB", ...]) so
+        large strips don't hit WLED's segment count or request-body limits
+        (413). Shared by the per-LED mirror (palette-derived colors) and the
+        copy-mirror replication (main-look-sampled colors). Stores the
+        payload for restart recovery and records host uptime for the
+        reachability poll.
+        """
+        led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
+        if not rgb_colors:
+            return
+        # Pad/truncate to the actual LED count so sampling rounding can't
+        # leave LEDs unpainted.
+        if len(rgb_colors) < led_count:
+            rgb_colors = rgb_colors + [rgb_colors[-1]] * (led_count - len(rgb_colors))
+        rgb_colors = rgb_colors[:led_count]
 
         hex_colors: list[str] = [rgb_to_hex(c) for c in rgb_colors]
 
@@ -1180,7 +1379,7 @@ class HolidayLightScheduler:
         # reachability poll doesn't treat an earlier restart as pending.
         self._per_led_host_uptime[host] = (target_info or {}).get("uptime")
         self._unreachable_per_led_hosts.discard(host)
-        _LOGGER.info("Mirrored per-LED static colors to %s (%d LEDs)", base.split("//")[-1], led_count)
+        _LOGGER.info("Mirrored per-LED colors to %s (%d LEDs)", base.split("//")[-1], led_count)
         _LOGGER.debug("Per-LED colors to %s: %d LEDs -> %s", base.split("//")[-1], led_count, ", ".join(hex_colors))
 
     async def _repost_per_led(
@@ -1220,8 +1419,8 @@ class HolidayLightScheduler:
         _LOGGER.info("Recovered per-LED colors to %s after power loss", host)
         return True
 
-    def _schedule_per_led_reachability_poll(self) -> None:
-        """Poll each per-LED host's /json/info every 60s to catch power
+    def _schedule_mirror_reachability_poll(self) -> None:
+        """Poll each mirror host's /json/info every 60s to catch power
         cycles that happen between applies (smart plug off at night)."""
         if self._per_led_poll_unsub:
             self._per_led_poll_unsub()
@@ -1231,22 +1430,23 @@ class HolidayLightScheduler:
         self._per_led_poll_unsub = async_call_later(
             self.hass,
             60,
-            self._poll_per_led_reachability,
+            self._poll_mirror_reachability,
         )
 
-    async def _poll_per_led_reachability(self, _now) -> None:
-        """Reachability poll callback. Detects per-LED hosts that came back
-        after a power loss (uptime dropped or previously unreachable) and
-        re-sends the last stored per-LED payload. Reschedules itself."""
+    async def _poll_mirror_reachability(self, _now) -> None:
+        """Reachability poll callback. Detects mirror hosts (copy and
+        per-LED) that came back after a power loss (uptime dropped or
+        previously unreachable) and re-sends the last stored payload.
+        Reschedules itself."""
         if not self._enabled:
             return
         options = self._options()
-        per_led_hosts = [
-            {"host": h["host"], "mode": "per_led"}
-            for h in options.get(CONF_PER_LED_HOSTS, [])
-        ]
+        hosts = normalise_hosts(
+            list(options.get(CONF_MIRROR_HOSTS, []))
+            + [{"host": h["host"]} for h in options.get(CONF_PER_LED_HOSTS, [])]
+        )
         session = async_get_clientsession(self.hass)
-        for host_entry in per_led_hosts:
+        for host_entry in hosts:
             host = host_entry["host"]
             base = f"http://{host}"
             try:
@@ -1299,7 +1499,7 @@ class HolidayLightScheduler:
             except Exception:
                 self._unreachable_per_led_hosts.add(host)
                 self._per_led_host_uptime[host] = None
-        self._schedule_per_led_reachability_poll()
+        self._schedule_mirror_reachability_poll()
 
     async def _sync_palette_files(
         self, session: aiohttp.ClientSession, hosts: list[str], main_base: str
@@ -1376,6 +1576,10 @@ class HolidayLightScheduler:
                         ):
                             continue
                         form = aiohttp.FormData()
+                        # WLED's /upload requires the destination path as a
+                        # separate form field; without it the file is stored
+                        # under a default name and the palette never appears.
+                        form.add_field("path", f"/palette{slot}.json")
                         form.add_field(
                             "data",
                             content,

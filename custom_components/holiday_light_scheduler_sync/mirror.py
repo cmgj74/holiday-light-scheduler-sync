@@ -129,6 +129,41 @@ def choose_palette_id(
     return target_names.index(best)
 
 
+def replicate_main_look(state: dict[str, Any], target_led_count: int) -> list[list[int]]:
+    """Sample a multi-segment main look proportionally onto a target strip.
+
+    The main controller's active segments (each solid-colored by the
+    static/variegated planners) are projected onto ``target_led_count`` LEDs:
+    target LED i takes the color of the main segment covering the
+    proportional position ``i * main_span / target_led_count``. Gaps between
+    segments hold the previous color so the target strip has no holes.
+    Returns [] when the main has no usable segments or the target is empty.
+    """
+    segments = [
+        s
+        for s in (state.get("seg") or [])
+        if int(s.get("stop") or 0) > int(s.get("start") or 0)
+    ]
+    if not segments or target_led_count <= 0:
+        return []
+    main_span = max(int(s.get("stop") or 0) for s in segments)
+    colors: list[list[int]] = []
+    for i in range(target_led_count):
+        pos = int(i * main_span / target_led_count)
+        color = None
+        for seg in segments:
+            if int(seg.get("start") or 0) <= pos < int(seg.get("stop") or 0):
+                col = (seg.get("col") or [[0, 0, 0]])[0]
+                color = [int(col[0]), int(col[1]), int(col[2])]
+                break
+        if color is None:
+            # Gap between segments: hold the previous color so the target
+            # strip has no holes.
+            color = list(colors[-1]) if colors else [0, 0, 0]
+        colors.append(color)
+    return colors
+
+
 def mirror_payload(
     state: dict[str, Any],
     target_info: dict[str, Any],
