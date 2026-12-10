@@ -151,6 +151,57 @@ class PlanVariegatedColorsTests(unittest.TestCase):
             None, snapshot, 'christmas', {'christmas': [[255, 0, 0]]}
         )
         self.assertNotIn('n', result['prepare']['seg'][0])
+class DealLedColorsTests(unittest.TestCase):
+    """The shuffle-bag: palette exhausted before repeats; no adjacent matches."""
+
+    def test_exhausts_palette_before_repeating(self):
+        import random
+        palette = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]]
+        rng = random.Random(42)
+        for _ in range(20):
+            colors = w.deal_led_colors(rng, palette, 13)
+            # First 4 dealt colors are all distinct (whole palette spent).
+            first_cycle = [tuple(c) for c in colors[:4]]
+            self.assertEqual(len(set(first_cycle)), 4)
+
+    def test_no_adjacent_equal_colors_including_seams(self):
+        import random
+        palette = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+        rng = random.Random(7)
+        for _ in range(50):
+            colors = w.deal_led_colors(rng, palette, 25)
+            for a, b in zip(colors, colors[1:]):
+                self.assertNotEqual(tuple(a), tuple(b))
+
+    def test_each_color_used_equally(self):
+        import random
+        palette = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+        rng = random.Random(3)
+        colors = w.deal_led_colors(rng, palette, 10)
+        counts = {tuple(c): colors.count(c) for c in palette}
+        # 10 LEDs, 3 colors: two colors 4x, one 3x (not 4/4/2 or worse).
+        self.assertEqual(sorted(counts.values()), [3, 3, 4])
+
+    def test_single_color_palette(self):
+        import random
+        colors = w.deal_led_colors(random.Random(1), [[1, 2, 3]], 5)
+        self.assertEqual(colors, [[1, 2, 3]] * 5)
+
+    def test_variegated_output_exhausts_and_never_touches(self):
+        # End-to-end: a 31-LED strip with a 4-color Christmas palette,
+        # festive mix off so the raw deal order is observable.
+        snapshot = {"state": {"bri": 200, "seg": [{"id": 0, "start": 0, "stop": 31, "len": 31}]}}
+        palettes = {"christmas": [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]]}
+        result = w.plan_variegated_colors(
+            None, snapshot, "christmas", palettes, options={"festive_mix": False}
+        )
+        colors = result["colors"]
+        self.assertEqual(len(colors), 31)
+        # First cycle = whole palette, all distinct.
+        self.assertEqual(len({tuple(c) for c in colors[:4]}), 4)
+        for a, b in zip(colors, colors[1:]):
+            self.assertNotEqual(tuple(a), tuple(b))
+
 
 if __name__ == "__main__":
     unittest.main()

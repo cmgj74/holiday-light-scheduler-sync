@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6
+- Fix: **per-LED color dealing follows the two rules** — the variegated planner (main) and the per-LED mirror hosts now deal colors with a shuffle-bag (`deal_led_colors`): the holiday's full color list is exhausted before any color repeats, with a fresh shuffle each cycle (previously a fixed round-robin repeated the same `A B C A B C` order and the adjacency skip-ahead could double-use a color before another was spent), and no two adjacent LEDs ever share a color, including across cycle seams. `ensure_festive_mix` already kept the no-touching rule and is unchanged.
+- Tests: 5 new tests — palette exhaustion, no adjacent matches (50 seeds incl. seams), equal usage counts, single-color fallback, and an end-to-end 31-LED variegated check. 285 tests.
+
 ## 0.5.5
 - Fix: **zone names survive applies** — `plan_static_colors` and `plan_variegated_colors` now re-assert the saved layout's segment names (`"n"`, e.g. "Garage Front 1", "Lower Apex") whenever they write segment geometry or segment updates, so WLED's UI shows the zones labelled again after a layout drift/restore or reboot left them blank. Names are only sent when the zone actually has one, and the five 1-LED apex zones were confirmed intact (they are part of the saved layout, not junk).
 - Tests: 4 new tests (names carried into static payloads and variegated prepares; omitted when the segment has none) and one prepare-shape expectation updated. 280 tests.

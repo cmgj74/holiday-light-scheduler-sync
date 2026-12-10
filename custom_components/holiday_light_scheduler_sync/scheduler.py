@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from .compiler import (
     active_holiday,
+    deal_led_colors,
     holidays_from_library,
     plan_wled_effect_no_segments,
     load_palette_stops,
@@ -1332,8 +1333,8 @@ class HolidayLightScheduler:
         rng = random.Random()
 
         # Build a deduplicated, shuffled palette so colors are dealt
-        # round-robin: each color is used at most once before any repeat,
-        # and repeats only happen when LEDs outnumber available colors.
+        # Deduplicate the palette so the shuffle-bag deals each distinct
+        # color exactly once per cycle.
         palette_colors: list[list[int]] = []
         seen: set = set()
         for entry in palette:
@@ -1344,20 +1345,11 @@ class HolidayLightScheduler:
                 palette_colors.append(c)
         if not palette_colors:
             palette_colors = [[255, 255, 255]]
-        rng.shuffle(palette_colors)
-        n_colors = len(palette_colors)
 
-        previous_color: list[int] | None = None
-        rgb_colors: list[list[int]] = []
-        for led_index in range(led_count):
-            color = palette_colors[led_index % n_colors]
-            # Keep adjacent LEDs from matching: if this color equals the
-            # previous LED's color and we have >= 2 distinct colors, advance
-            # one more in the cycle so the next color differs.
-            if previous_color is not None and color == previous_color and n_colors > 1:
-                color = palette_colors[(led_index + 1) % n_colors]
-            rgb_colors.append(color)
-            previous_color = color
+        # Shuffle-bag deal: the full color list is exhausted before any color
+        # repeats (fresh shuffle each cycle, not a fixed round-robin), and no
+        # two adjacent LEDs share a color.
+        rgb_colors = deal_led_colors(rng, palette_colors, led_count)
 
         # Ensure Christmas output has at least 2 distinct festive kinds
         # (red/green/white), per the festive_mix toggle.

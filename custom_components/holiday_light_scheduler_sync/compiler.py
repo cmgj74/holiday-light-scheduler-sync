@@ -1619,6 +1619,36 @@ def _pick_adjacent_safe_color(
     return resolve_color(rng.choice(candidates))
 
 
+def deal_led_colors(
+    rng: random.Random, palette_colors: list[list[int]], led_count: int
+) -> list[list[int]]:
+    """Deal one color per LED with a shuffle-bag.
+
+    Every color is dealt exactly once per cycle — the bag is reshuffled only
+    after the whole color list is exhausted — so the holiday's full palette
+    is spent before any color repeats (and the deal order differs each cycle,
+    instead of a fixed round-robin pattern). Adjacent LEDs never share a
+    color: the bag is deduplicated by the caller, and the seam between two
+    cycles is patched by swapping the first draw when it would repeat the
+    previous LED's color.
+    """
+    if led_count <= 0 or not palette_colors:
+        return []
+    if len(palette_colors) == 1:
+        return [list(palette_colors[0]) for _ in range(led_count)]
+    colors: list[list[int]] = []
+    previous: list[int] | None = None
+    while len(colors) < led_count:
+        bag = [list(c) for c in palette_colors]
+        rng.shuffle(bag)
+        if previous is not None and bag[0] == previous:
+            swap = 1 + rng.randrange(len(bag) - 1)
+            bag[0], bag[swap] = bag[swap], bag[0]
+        colors.extend(bag[: led_count - len(colors)])
+        previous = colors[-1]
+    return colors
+
+
 def plan_static_colors(
     settings: dict | None,
     snapshot: dict,
@@ -1728,9 +1758,8 @@ def plan_variegated_colors(
 
     colors: list[list[int]] = []
 
-    # Build a deduplicated, shuffled palette so colors are dealt round-robin:
-    # each color is used at most once before any repeats, and repeats only
-    # happen when there are more LEDs than colors.
+    # Deduplicate the palette so the shuffle-bag deals each distinct color
+    # exactly once per cycle.
     palette_colors: list[list[int]] = []
     seen: set = set()
     for entry in palette:
@@ -1741,21 +1770,18 @@ def plan_variegated_colors(
             palette_colors.append(c)
     if not palette_colors:
         palette_colors = [[255, 255, 255]]
-    rng.shuffle(palette_colors)
-    n_colors = len(palette_colors)
 
-    # Global LED counter for round-robin distribution across all segments.
-    led_counter = 0
-
-    # Collect one entry per LED: (seg_id, position, hex_color), ordered by
-    # segment then position so each segment's LEDs stay contiguous.
+    # Collect segment ranges and geometry first, then deal colors for the
+    # whole strip in one shuffle-bag pass (see deal_led_colors): the palette
+    # is fully exhausted before any color repeats, and adjacent LEDs never
+    # match.
     seg_start_by_id: dict[int, int] = {}
     # Geometry sent with each segment's first chunk. The segments come from
     # the saved layout, which may differ from WLED's live layout (e.g. an
     # exact look collapsed it to one segment); without start/stop the "i"
     # array lands on WLED's current segment and the rest is blanked.
     geometry_by_id: dict[int, dict] = {}
-    led_entries: list[tuple[int, int, str]] = []
+    segment_ranges: list[tuple[int, int, int, dict]] = []
     for seg in segments:
         start = int(seg.get("start", 0))
         stop = int(seg.get("stop", 0))
@@ -1771,18 +1797,19 @@ def plan_variegated_colors(
         # labelled in WLED's UI after the layout is rewritten.
         if seg.get("n"):
             geometry_by_id[seg_id]["n"] = seg["n"]
-        pos = start
-        while pos < stop:
-            color = palette_colors[led_counter % n_colors]
-            # Keep adjacent LEDs from matching: if this color equals the
-            # previous LED's color and we have >= 2 distinct colors, advance
-            # one more in the cycle so the next color differs.
-            if colors and color == colors[-1] and n_colors > 1:
-                color = palette_colors[(led_counter + 1) % n_colors]
+        segment_ranges.append((seg_id, start, stop, seg))
+
+    total_leds = sum(stop - start for _, start, stop, _ in segment_ranges)
+    dealt = deal_led_colors(rng, palette_colors, total_leds)
+
+    led_entries: list[tuple[int, int, str]] = []
+    idx = 0
+    for seg_id, start, stop, _seg in segment_ranges:
+        for pos in range(start, stop):
+            color = dealt[idx]
             colors.append(color)
             led_entries.append((seg_id, pos, rgb_to_hex(color)))
-            pos += 1
-            led_counter += 1
+            idx += 1
 
     # Christmas festive mix: guarantee at least 2 festive kinds (red/green/
     # white) on the strip, swapping non-festive LEDs without introducing
