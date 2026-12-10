@@ -19,6 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 _LOGGER = logging.getLogger(__name__)
 
 from .const import (
+    CONF_ADAPT_LIBRARY,
     CONF_CUTOFF_TIME,
     CONF_MORNING_ENABLED,
     CONF_MORNING_MINUTES_BEFORE_SUNRISE,
