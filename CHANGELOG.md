@@ -1,3 +1,7 @@
+## 0.5.15
+- Fix: **Hue discovery targets actual lights, not rooms/zones** — Hue rooms and zones are exposed as light entities too; auto-discovery (effects, endpoint waits) now skips anything with a `hue_type` of room/zone/group, so a group and its members no longer both get the effect. Explicitly selected entities are still respected.
+- Change: **the Hue lights multi-select shows the Hue app names** — each checkbox is labeled with the device's friendly name plus its entity id, e.g. "Porch Lantern 2 (light.extended_color_light_3)", so factory entity ids are recognizable.
+
 ## 0.5.14
 - Change: **the dry-run button now reports the real next apply** — it plans through the scheduler's actual mode logic (configured look modes, mix rotation peeked without consuming it, holiday detection) instead of always planning a library look, and the notification lists each configured secondary with what it would do at that apply: per-LED hosts follow the main's effect or get the shuffle-bag deal, copy hosts follow the effect, replicate a multi-segment solid look, or copy directly. Govee/Twinkly scene predictions kept.
 

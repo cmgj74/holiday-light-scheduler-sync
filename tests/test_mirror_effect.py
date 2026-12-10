@@ -1,5 +1,6 @@
 """Per-LED mirrors follow the main's animated effect; solid keeps the deal."""
 
+import types
 import unittest
 
 import test_debounce as _tb  # registers the HA stubs and loads the modules
@@ -198,6 +199,86 @@ class DryRunPredictionTests(unittest.IsolatedAsyncioTestCase):
             {"fx": 34, "pal": 9}, {"fx": 15, "pal": 9},
         ]}}))
         self.assertIsNone(s._planned_effect({"payload": {"seg": []}}))
+
+
+class HueDiscoveryTests(unittest.IsolatedAsyncioTestCase):
+    """discover_hue_entities excludes Hue room/zone groups."""
+
+    def _hass(self, states: dict):
+        class States:
+            def __init__(self, states):
+                self._states = states
+
+            def get(self, entity_id):
+                return self._states.get(entity_id)
+
+        class Hass:
+            pass
+
+        h = Hass()
+        h.states = States(states)
+        return h
+
+    def _entity(self, entity_id):
+        return types.SimpleNamespace(entity_id=entity_id, domain="light", platform="hue")
+
+    def test_groups_excluded_lights_kept(self):
+        hue = _tb.hue
+
+        class FakeRegistry(dict):
+            entities = {}
+
+        registry = FakeRegistry()
+        registry.entities = {
+            e.entity_id: e
+            for e in (
+                self._entity("light.porch_lantern_2"),
+                self._entity("light.frontyard"),
+                self._entity("light.hue_go_1"),
+            )
+        }
+        import unittest.mock as mock
+        hass = self._hass({
+            "light.frontyard": types.SimpleNamespace(
+                attributes={"hue_type": "room", "friendly_name": "Frontyard"}),
+            "light.porch_lantern_2": types.SimpleNamespace(
+                attributes={"friendly_name": "Porch Lantern 2"}),
+            "light.hue_go_1": types.SimpleNamespace(attributes={}),
+        })
+        with mock.patch.object(hue.er, "async_get", return_value=registry):
+            self.assertEqual(
+                hue.discover_hue_entities(hass),
+                ["light.hue_go_1", "light.porch_lantern_2"],
+            )
+            self.assertEqual(
+                hue.discover_hue_entities(hass, include_groups=True),
+                ["light.frontyard", "light.hue_go_1", "light.porch_lantern_2"],
+            )
+
+    def test_unknown_state_kept(self):
+        hue = _tb.hue
+
+        class FakeRegistry(dict):
+            entities = {}
+
+        registry = FakeRegistry()
+        mystery = self._entity("light.mystery")
+        registry.entities = {"light.mystery": mystery}
+        import unittest.mock as mock
+        hass = self._hass({})
+        with mock.patch.object(hue.er, "async_get", return_value=registry):
+            self.assertEqual(hue.discover_hue_entities(hass), ["light.mystery"])
+
+    def test_light_label_uses_friendly_name(self):
+        hass = self._hass({
+            "light.extended_color_light_3": types.SimpleNamespace(
+                attributes={"friendly_name": "Porch Lantern 2"}),
+        })
+        self.assertEqual(
+            _tb.hue.light_label(hass, "light.extended_color_light_3"),
+            "Porch Lantern 2 (light.extended_color_light_3)",
+        )
+        self.assertEqual(_tb.hue.light_label(self._hass({}), "light.x"), "light.x")
 
 
 if __name__ == "__main__":

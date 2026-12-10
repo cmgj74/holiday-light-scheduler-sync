@@ -62,7 +62,7 @@ from .const import (
 )
 from .govee_bridge import available_scenes, discover_govee_entities
 from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
-from .hue_bridge import discover_hue_entities, discover_hue_scenes
+from .hue_bridge import discover_hue_entities, discover_hue_scenes, light_label as _light_label
 from .hue_effects import (
     EFFECT_PREFIX as HUE_EFFECT_PREFIX,
     normalise_entities as normalise_hue_entities,
@@ -343,13 +343,16 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         discovered_hue = discover_hue_entities(self.hass)
         govee_twinkly_entities = govee_entities.copy()
         govee_twinkly_entities.update(set(selected_twinkly + discovered_twinkly))
-        hue_choices = sorted({
-            e for e in set(selected_hue + discovered_hue)
-            if e not in govee_twinkly_entities
-            and not (e in registry.entities
-                     and ("govee" in (registry.entities[e].platform or "").lower()
-                          or "twinkly" in (registry.entities[e].platform or "").lower()))
-        })
+        hue_choices = {
+            e: _light_label(self.hass, e)
+            for e in sorted({
+                e for e in set(selected_hue + discovered_hue)
+                if e not in govee_twinkly_entities
+                and not (e in registry.entities
+                         and ("govee" in (registry.entities[e].platform or "").lower()
+                              or "twinkly" in (registry.entities[e].platform or "").lower()))
+            })
+        }
         hue_entity_schema = cv.multi_select(hue_choices) if hue_choices else None
 
         # Switch entity choices for pre/post-show control

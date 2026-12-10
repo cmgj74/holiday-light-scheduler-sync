@@ -32,14 +32,34 @@ _LOGGER = logging.getLogger(__name__)
 
 _HUE_DEBOUNCE_SECONDS = 2.0
 
+# Hue v2 exposes rooms/zones as light entities too (state attribute
+# "hue_type"); the scheduler should only drive actual lights.
+_GROUP_HUE_TYPES = {"room", "zone", "group"}
 
-def discover_hue_entities(hass: HomeAssistant) -> list[str]:
-    """Return all light entities registered by the Hue integration."""
+
+def _is_hue_group(hass: HomeAssistant, entity_id: str) -> bool:
+    """True when the light entity is a Hue room/zone group, not a light."""
+    state = hass.states.get(entity_id)
+    if state is None:
+        return False
+    return str(state.attributes.get("hue_type") or "").lower() in _GROUP_HUE_TYPES
+
+
+def discover_hue_entities(hass: HomeAssistant, include_groups: bool = False) -> list[str]:
+    """Return light entities registered by the Hue integration.
+
+    Hue rooms/zones (state attribute ``hue_type`` = room/zone) are excluded
+    by default so effects and endpoint waits only target actual lights. A
+    group whose state isn't known yet is included so the user isn't locked
+    out. ``include_groups=True`` returns everything.
+    """
     registry = er.async_get(hass)
     return sorted(
         entity.entity_id
         for entity in registry.entities.values()
-        if entity.domain == LIGHT_DOMAIN and "hue" in (entity.platform or "").lower()
+        if entity.domain == LIGHT_DOMAIN
+        and "hue" in (entity.platform or "").lower()
+        and (include_groups or not _is_hue_group(hass, entity.entity_id))
     )
 
 
@@ -104,6 +124,21 @@ def discover_hue_scenes(
             )
             filtered.append(scene_entity_id)
     return sorted(filtered)
+
+
+def light_label(hass: HomeAssistant, entity_id: str) -> str:
+    """Checkbox label for a Hue light: the device's name plus the entity id.
+
+    Hue bulbs often keep their factory entity id (light.extended_color_light_3)
+    while the Hue app name (Porch Lantern 2) lives on the state's
+    friendly_name — show both so the list is recognizable.
+    """
+    state = hass.states.get(entity_id)
+    if state is not None:
+        friendly = state.attributes.get("friendly_name")
+        if friendly and str(friendly) != entity_id:
+            return f"{friendly} ({entity_id})"
+    return entity_id
 
 
 class HueBridge:
