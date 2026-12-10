@@ -1,3 +1,6 @@
+## 0.5.12
+- Change: **per-LED mirrors join the show when the main runs an effect** — when the main's current effect is animated (fx ≠ 0), per-LED mirror hosts now run that same effect (same fx, palette, speed, intensity) instead of the solid color deal, so the secondaries read as part of the look. When the main shows solid colors (fx = 0, e.g. static/variegated), per-LED hosts keep the shuffle-bag deal as before: distinct colors, no adjacent repeats. Effect-mirror payloads are stored for power-loss recovery like color deals.
+
 ## 0.5.11
 - Change: **favorite WLED effects follow the speed/intensity sliders** — `wled_effect_no_segments` now rolls one random speed and intensity from the configured Speed/Intensity min–max sliders per apply (the same sliders the library-look mode uses) and applies it to every segment, so the whole house runs the effect in step instead of keeping whatever speed the previous mode left.
 

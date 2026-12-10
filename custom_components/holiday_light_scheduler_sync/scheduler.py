@@ -1319,13 +1319,21 @@ class HolidayLightScheduler:
         main_state: dict | None = None,
         sync_brightness: bool = True,
     ) -> None:
-        """Set each LED on a per-LED mirror host to a random holiday color.
+        """Mirror the main to a per-LED host.
 
-        Uses WLED's per-LED control array ("i": [start, "RRGGBB", ...])
-        instead of one segment per LED, so large strips don't hit WLED's
-        segment count or request-body limits (413).
+        When the main is running an animated effect (fx != 0), the host gets
+        that same effect — same fx, palette, speed and intensity — so the
+        secondaries read as part of the show. When the main shows solid
+        colors (fx == 0), the host gets the per-LED shuffle-bag deal instead:
+        each LED a distinct holiday color, no two adjacent alike.
         """
         led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
+        effect = self._main_effect_info(main_state)
+        if effect:
+            await self._mirror_main_effect(
+                session, base, target_info, effect, sync_brightness, main_state
+            )
+            return
         palettes = options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
         season = data.get("season", "normal")
         palette = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
@@ -1358,6 +1366,82 @@ class HolidayLightScheduler:
 
         await self._post_led_colors(
             session, base, target_info, rgb_colors, sync_brightness, main_state
+        )
+
+    @staticmethod
+    def _main_effect_info(main_state: dict | None) -> dict | None:
+        """The main's current effect, or None when it shows solid colors.
+
+        Reads the main segment's fx/pal/sx/ix from a live /json state. fx 0
+        (Solid) returns None so per-LED hosts keep their color deal.
+        """
+        segs = (main_state or {}).get("seg") or []
+        if not segs:
+            return None
+        try:
+            seg = segs[int((main_state or {}).get("mainseg") or 0)]
+        except (IndexError, TypeError, ValueError):
+            seg = segs[0]
+        fx = int(seg.get("fx") or 0)
+        if fx == 0:
+            return None
+        return {
+            "fx": fx,
+            "pal": int(seg.get("pal") or 0),
+            "sx": int(seg.get("sx") or 128),
+            "ix": int(seg.get("ix") or 128),
+        }
+
+    async def _mirror_main_effect(
+        self,
+        session: aiohttp.ClientSession,
+        base: str,
+        target_info: dict,
+        effect: dict,
+        sync_brightness: bool,
+        main_state: dict | None = None,
+    ) -> None:
+        """Put the main's current effect on a per-LED host's whole strip.
+
+        Same fx, palette, speed and intensity as the main segment; colors are
+        left to the effect/palette rather than dealt per LED. The payload is
+        stored for restart recovery like a color deal.
+        """
+        led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
+        seg = {
+            "id": 0,
+            "start": 0,
+            "stop": led_count,
+            "fx": effect["fx"],
+            "pal": effect["pal"],
+            "sx": effect["sx"],
+            "ix": effect["ix"],
+            "frz": False,
+        }
+        payload: dict = {"on": True, "tt": 0, "seg": [seg]}
+        if sync_brightness:
+            payload["bri"] = int((main_state or {}).get("bri") or 255)
+        async with session.post(
+            f"{base}/json/state",
+            json=payload,
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as response:
+            response.raise_for_status()
+        host = base.split("//")[-1]
+        self._last_per_led_prepare[host] = {"tt": 0, "seg": [dict(seg)]}
+        self._last_per_led_payload[host] = {
+            "on": True,
+            "tt": 0,
+            "seg": [dict(seg)],
+        }
+        if sync_brightness:
+            self._last_per_led_payload[host]["bri"] = payload["bri"]
+        await self._persist_state()
+        self._per_led_host_uptime[host] = (target_info or {}).get("uptime")
+        self._unreachable_per_led_hosts.discard(host)
+        _LOGGER.info(
+            "Mirrored main effect fx=%s (pal=%s) to %s (%d LEDs)",
+            effect["fx"], effect["pal"], host, led_count,
         )
 
     async def _post_led_colors(
