@@ -1,3 +1,6 @@
+## 0.5.13
+- Change: **copy mirrors run a uniform animated main look too** — when every main segment runs the same animated effect (favorite WLED effect, season palette), copy-mirror hosts now run that effect (same fx, palette, speed, intensity) instead of a frozen per-LED color snapshot. Mixed per-segment looks (library looks) and solid looks keep the existing replication behavior.
+
 ## 0.5.12
 - Change: **per-LED mirrors join the show when the main runs an effect** — when the main's current effect is animated (fx ≠ 0), per-LED mirror hosts now run that same effect (same fx, palette, speed, intensity) instead of the solid color deal, so the secondaries read as part of the look. When the main shows solid colors (fx = 0, e.g. static/variegated), per-LED hosts keep the shuffle-bag deal as before: distinct colors, no adjacent repeats. Effect-mirror payloads are stored for power-loss recovery like color deals.
 

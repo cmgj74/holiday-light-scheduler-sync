@@ -51,6 +51,42 @@ class MainEffectInfoTests(unittest.TestCase):
         )
 
 
+class UniformMainEffectTests(unittest.TestCase):
+    """_uniform_main_effect requires all segments to share one animated fx."""
+
+    def test_uniform_animated_look(self):
+        state = {"seg": [
+            {"id": 0, "start": 0, "stop": 10, "fx": 34, "pal": 9, "sx": 100, "ix": 120},
+            {"id": 1, "start": 10, "stop": 20, "fx": 34, "pal": 9, "sx": 100, "ix": 120},
+        ]}
+        self.assertEqual(
+            HolidayLightScheduler._uniform_main_effect(state),
+            {"fx": 34, "pal": 9, "sx": 100, "ix": 120},
+        )
+
+    def test_mixed_effects_return_none(self):
+        state = {"seg": [
+            {"id": 0, "start": 0, "stop": 10, "fx": 34, "pal": 9},
+            {"id": 1, "start": 10, "stop": 20, "fx": 15, "pal": 9},
+        ]}
+        self.assertIsNone(HolidayLightScheduler._uniform_main_effect(state))
+
+    def test_mixed_palettes_return_none(self):
+        state = {"seg": [
+            {"id": 0, "start": 0, "stop": 10, "fx": 34, "pal": 9},
+            {"id": 1, "start": 10, "stop": 20, "fx": 34, "pal": 10},
+        ]}
+        self.assertIsNone(HolidayLightScheduler._uniform_main_effect(state))
+
+    def test_solid_look_returns_none(self):
+        state = {"seg": [{"id": 0, "start": 0, "stop": 10, "fx": 0, "pal": 3}]}
+        self.assertIsNone(HolidayLightScheduler._uniform_main_effect(state))
+
+    def test_empty_returns_none(self):
+        self.assertIsNone(HolidayLightScheduler._uniform_main_effect(None))
+        self.assertIsNone(HolidayLightScheduler._uniform_main_effect({"seg": []}))
+
+
 class PerLedRoutingTests(unittest.IsolatedAsyncioTestCase):
     """_mirror_per_led picks the effect mirror or the color deal."""
 

@@ -1233,12 +1233,22 @@ class HolidayLightScheduler:
                 # A multi-segment main look (static/variegated partition the
                 # strip into many solid runs) can't be carried by one
                 # segment: replicate it per-LED, sampling the main's colors
-                # proportionally onto this host's LEDs.
+                # proportionally onto this host's LEDs. Exception: when every
+                # main segment runs the SAME animated effect (favorite WLED
+                # effect, season palette), the copy host runs that effect
+                # instead — a sampled snapshot would freeze the animation.
                 main_segments = [
                     s
                     for s in (main_state.get("seg") or [])
                     if (s.get("stop") or 0) > (s.get("start") or 0)
                 ]
+                uniform_effect = self._uniform_main_effect(main_state)
+                if uniform_effect:
+                    await self._mirror_main_effect(
+                        session, base, target_info, uniform_effect,
+                        sync_brightness, main_state,
+                    )
+                    continue
                 if len(main_segments) >= 2:
                     await self._replicate_look(
                         session, base, target_info, main_state, sync_brightness
@@ -1390,6 +1400,48 @@ class HolidayLightScheduler:
             "pal": int(seg.get("pal") or 0),
             "sx": int(seg.get("sx") or 128),
             "ix": int(seg.get("ix") or 128),
+        }
+
+    @staticmethod
+    def _uniform_main_effect(main_state: dict | None) -> dict | None:
+        """The main's effect when EVERY active segment runs the same one.
+
+        Unlike ``_main_effect_info`` (main segment only), this requires all
+        segments to agree on fx/pal/sx/ix, so multi-segment looks that are
+        one uniform animated show (favorite WLED effect, season palette) can
+        be carried by a single-segment copy host. Returns None for solid
+        looks (fx 0) or mixed per-segment effects (library looks).
+        """
+        segs = [
+            s
+            for s in (main_state or {}).get("seg") or []
+            if (s.get("stop") or 0) > (s.get("start") or 0)
+        ]
+        if not segs:
+            return None
+        first = segs[0]
+        fx = int(first.get("fx") or 0)
+        if fx == 0:
+            return None
+        first_key = (
+            fx,
+            int(first.get("pal") or 0),
+            int(first.get("sx") or 128),
+            int(first.get("ix") or 128),
+        )
+        for seg in segs[1:]:
+            if (
+                int(seg.get("fx") or 0),
+                int(seg.get("pal") or 0),
+                int(seg.get("sx") or 128),
+                int(seg.get("ix") or 128),
+            ) != first_key:
+                return None
+        return {
+            "fx": first_key[0],
+            "pal": first_key[1],
+            "sx": first_key[2],
+            "ix": first_key[3],
         }
 
     async def _mirror_main_effect(
