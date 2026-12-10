@@ -1,3 +1,7 @@
+## 0.5.16
+- Change: **the Hue lights multi-select is ordered by the Hue app name (A–Z)** instead of by entity id, so "Extended color light…" bulbs sort under their real names (Porch Lantern, Driveway, Flood…).
+- Change: **the dry run now predicts the Hue behavior too** — it shows the configured Hue scene or effect for the active season, or states plainly "no scene/effect configured — they will not change" instead of staying silent while the bulbs do nothing.
+
 ## 0.5.15
 - Fix: **Hue discovery targets actual lights, not rooms/zones** — Hue rooms and zones are exposed as light entities too; auto-discovery (effects, endpoint waits) now skips anything with a `hue_type` of room/zone/group, so a group and its members no longer both get the effect. Explicitly selected entities are still respected.
 - Change: **the Hue lights multi-select shows the Hue app names** — each checkbox is labeled with the device's friendly name plus its entity id, e.g. "Porch Lantern 2 (light.extended_color_light_3)", so factory entity ids are recognizable.

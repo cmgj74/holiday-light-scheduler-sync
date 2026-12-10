@@ -343,15 +343,18 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
         discovered_hue = discover_hue_entities(self.hass)
         govee_twinkly_entities = govee_entities.copy()
         govee_twinkly_entities.update(set(selected_twinkly + discovered_twinkly))
+        hue_entities_found = sorted({
+            e for e in set(selected_hue + discovered_hue)
+            if e not in govee_twinkly_entities
+            and not (e in registry.entities
+                     and ("govee" in (registry.entities[e].platform or "").lower()
+                          or "twinkly" in (registry.entities[e].platform or "").lower()))
+        })
+        # Order the checkboxes by the device's name (A–Z), not by entity id —
+        # factory ids like light.extended_color_light_3 sort meaninglessly.
         hue_choices = {
             e: _light_label(self.hass, e)
-            for e in sorted({
-                e for e in set(selected_hue + discovered_hue)
-                if e not in govee_twinkly_entities
-                and not (e in registry.entities
-                         and ("govee" in (registry.entities[e].platform or "").lower()
-                              or "twinkly" in (registry.entities[e].platform or "").lower()))
-            })
+            for e in sorted(hue_entities_found, key=lambda e: (_light_label(self.hass, e), e))
         }
         hue_entity_schema = cv.multi_select(hue_choices) if hue_choices else None
 

@@ -10,6 +10,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DEFAULT_OPTIONS, DOMAIN
 from .coordinator import HolidayLightCoordinator
+from .hue_effects import effect_for_season
+from .hue_scenes import scene_for_season
 from .scheduler import HolidayLightScheduler
 
 
@@ -56,20 +58,31 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
         season = str(dry["season"] or "normal")
         scene_line = ""
         twinkly_line = ""
+        hue_line = ""
         entry_id = self._scheduler.entry.entry_id
         runtime = self.hass.data.get(DOMAIN, {}).get(entry_id, {})
+        options = {**DEFAULT_OPTIONS, **self._scheduler.entry.options}
         bridge = runtime.get("bridge")
         if bridge is not None:
-            options = {**DEFAULT_OPTIONS, **self._scheduler.entry.options}
             predicted = bridge.predict_scene(season, options)
             if predicted:
                 scene_line = f"\nGovee scene: {predicted}."
         twinkly_bridge = runtime.get("twinkly_bridge")
         if twinkly_bridge is not None:
-            options = {**DEFAULT_OPTIONS, **self._scheduler.entry.options}
             predicted = twinkly_bridge.predict_effect(season, options)
             if predicted:
                 twinkly_line = f"\nTwinkly effect: {predicted}."
+        hue_scene = scene_for_season(options, season)
+        hue_effect = effect_for_season(options, season)
+        if hue_scene:
+            hue_line = f"\nHue scene: {hue_scene}"
+        elif hue_effect:
+            hue_line = f"\nHue effect: {hue_effect}"
+        else:
+            hue_line = (
+                "\nHue lights: no scene/effect configured for this season —"
+                " they will not change"
+            )
         lines = [
             f"Dry run for {self.coordinator.host} (nothing was applied):",
             f"Season: {season} — look modes: {', '.join(dry['modes'])}",
@@ -79,7 +92,7 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
             lines.append("Secondaries:")
             for sec in dry["secondaries"]:
                 lines.append(f"  • {sec['host']} ({sec['mode']}): {sec['action']}")
-        message = "\n".join(lines) + scene_line + twinkly_line
+        message = "\n".join(lines) + hue_line + scene_line + twinkly_line
         await self.hass.services.async_call(
             "persistent_notification",
             "create",
