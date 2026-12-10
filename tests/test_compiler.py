@@ -686,6 +686,26 @@ class WledEffectNoSegmentsTests(unittest.TestCase):
         self.assertNotIn("pal", seg)
         self.assertEqual(seg["col"], [[255, 255, 255], [0, 0, 0], [0, 0, 0]])
 
+    def test_speed_intensity_roll_within_sliders(self):
+        result = w.plan_wled_effect_no_segments(
+            {},
+            {"info": {"id": "christmas"}, "state": {"seg": [{"id": 0, "start": 0, "stop": 10}]}},
+            self.EFFECTS,
+            options={
+                "favorite_effects": ["Sparkle"],
+                "speed_min": 10, "speed_max": 20,
+                "intensity_min": 30, "intensity_max": 40,
+            },
+            season="christmas", pool=["red"],
+        )
+        seg = result["payload"]["seg"][0]
+        self.assertTrue(10 <= seg["sx"] <= 20)
+        self.assertTrue(30 <= seg["ix"] <= 40)
+        # Every segment shares the same roll
+        for other in result["payload"]["seg"]:
+            self.assertEqual(other["sx"], seg["sx"])
+            self.assertEqual(other["ix"], seg["ix"])
+
 
 if __name__ == "__main__":
     unittest.main()

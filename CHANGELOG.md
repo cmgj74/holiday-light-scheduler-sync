@@ -1,3 +1,6 @@
+## 0.5.11
+- Change: **favorite WLED effects follow the speed/intensity sliders** — `wled_effect_no_segments` now rolls one random speed and intensity from the configured Speed/Intensity min–max sliders per apply (the same sliders the library-look mode uses) and applies it to every segment, so the whole house runs the effect in step instead of keeping whatever speed the previous mode left.
+
 ## 0.5.10
 - Change: **favorite WLED effects now wear the holiday** — `wled_effect_no_segments` sets every segment's palette to the best-scoring palette for the active holiday (same scoring as season_palette mode, ★ custom palettes resolved when installed on main) and carries up to 3 holiday pool colors as the effect's base colors. Palette-driven effects (Colorful, chases, etc.) render in holiday colors; the summary shows the chosen palette, e.g. "wled effect: Colorful (C9 New)".
 

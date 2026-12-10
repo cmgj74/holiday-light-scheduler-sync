@@ -2276,6 +2276,15 @@ def plan_wled_effect_no_segments(
     import random as _random
     effect_name = _random.choice(pool or valid_effects)
     fx_index = valid_effects.index(effect_name)
+    # One shared speed/intensity roll per apply from the configured min–max
+    # sliders (the same sliders the library-look mode uses), applied to every
+    # segment so the whole house runs in step.
+    speed_lo = max(1, int(options.get("speed_min", 75)))
+    speed = _random.randint(speed_lo, max(speed_lo, int(options.get("speed_max", 110))))
+    intensity_lo = max(1, int(options.get("intensity_min", 120)))
+    intensity = _random.randint(
+        intensity_lo, max(intensity_lo, int(options.get("intensity_max", 160)))
+    )
     # WLED JSON/state effect payload: fx is the numeric effect index. Every
     # existing segment gets the same fx so none is left on a stale effect.
     segments = snapshot.get("state", {}).get("seg") or []
@@ -2283,6 +2292,8 @@ def plan_wled_effect_no_segments(
         {
             "id": seg.get("id", index),
             "fx": fx_index,
+            "sx": speed,
+            "ix": intensity,
             **(
                 {
                     "pal": palette_id,
@@ -2300,6 +2311,8 @@ def plan_wled_effect_no_segments(
         seg_updates = [{
             "id": 0,
             "fx": fx_index,
+            "sx": speed,
+            "ix": intensity,
             **(
                 {
                     "pal": palette_id,
