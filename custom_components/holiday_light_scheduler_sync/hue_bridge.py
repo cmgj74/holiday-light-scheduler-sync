@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 from datetime import datetime
 from typing import Any
 
@@ -16,14 +17,18 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_HUE_AUTO,
+    CONF_STATIC_COLORS_PAL,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
+from .compiler import deal_led_colors, ensure_festive_mix, resolve_color
 from .hue_effects import (
     ENTITIES_KEY,
     EFFECT_PREFIX,
+    HOLIDAY_COLORS_EFFECT,
     SEASONS,
     effect_for_season,
+    effects_for_season,
     normalise_entities,
 )
 from .hue_scenes import HUE_SCENE_PREFIX, scene_for_season
@@ -154,6 +159,51 @@ class HueBridge:
     def _options(self) -> dict[str, Any]:
         return {**DEFAULT_OPTIONS, **self.entry.options}
 
+    async def _apply_holiday_colors(
+        self, season: str, entity_ids: list[str], options: dict[str, Any]
+    ) -> None:
+        """Set each selected bulb to its own color from the holiday's pool.
+
+        Same shuffle-bag rules as the per-LED mirrors: the pool's distinct
+        colors are exhausted before any repeats, and — dealing in entity-id
+        order — no two adjacent bulbs share a color.
+        """
+        palettes = options.get(
+            CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
+        )
+        palette = palettes.get(season) or palettes.get("normal") or []
+        pool: list[list[int]] = []
+        seen: set[tuple[int, int, int]] = set()
+        for entry in palette:
+            c = resolve_color(entry)
+            key = tuple(c)
+            if key not in seen:
+                seen.add(key)
+                pool.append(c)
+        if not pool:
+            pool = [[255, 255, 255]]
+        rng = random.Random()
+        colors = deal_led_colors(rng, pool, len(entity_ids))
+        colors = ensure_festive_mix(colors, pool, season, options)
+        for entity_id, color in zip(sorted(entity_ids), colors):
+            try:
+                await self.hass.services.async_call(
+                    LIGHT_DOMAIN,
+                    "turn_on",
+                    {
+                        "entity_id": entity_id,
+                        "rgb_color": [int(v) for v in color],
+                    },
+                    blocking=True,
+                )
+            except Exception as err:
+                _LOGGER.warning(
+                    "Failed to set holiday color on %s: %s", entity_id, err
+                )
+        _LOGGER.info(
+            "Applied holiday colors (%s) to %d Hue light(s)", season, len(entity_ids)
+        )
+
     async def async_handle_event(self, event: Event) -> None:
         """Apply the configured Hue scene (if any) or Hue effect to Hue entities."""
         async with self._apply_lock:
@@ -211,6 +261,13 @@ class HueBridge:
             # Fall back to Hue effect on target lights.
             entity_ids = target_entities(self.hass, options)
             if not entity_ids:
+                return
+
+            # "Holiday colors": deal one color per bulb from the holiday's
+            # pool (shuffle-bag rules) instead of running a bulb animation.
+            if HOLIDAY_COLORS_EFFECT in effects_for_season(options, season):
+                await self._apply_holiday_colors(season, entity_ids, options)
+                self._last_scene_time = dt_util.now()
                 return
 
             effect = effect_for_season(options, season)

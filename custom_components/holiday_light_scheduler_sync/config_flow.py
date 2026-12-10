@@ -65,6 +65,7 @@ from .govee_scenes import SCENE_PREFIX, SEASONS, normalise_entities
 from .hue_bridge import discover_hue_entities, discover_hue_scenes, light_label as _light_label
 from .hue_effects import (
     EFFECT_PREFIX as HUE_EFFECT_PREFIX,
+    HOLIDAY_COLORS_EFFECT,
     normalise_entities as normalise_hue_entities,
 )
 from .hue_scenes import HUE_SCENE_PREFIX
@@ -485,7 +486,7 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
             if twinkly_effect_schema is not None:
                 fields[vol.Optional(key, default=value)] = twinkly_effect_schema
 
-        hue_effects_choices: list[str] = []
+        hue_effects_choices: list[str] = [HOLIDAY_COLORS_EFFECT]
         for entity_id in hue_choices:
             state = self.hass.states.get(entity_id)
             if state:
@@ -493,7 +494,11 @@ class HolidayLightSyncOptionsFlow(config_entries.OptionsFlow):
                     if effect not in hue_effects_choices:
                         hue_effects_choices.append(effect)
         hue_effects_choices.sort()
-        hue_effect_schema = cv.multi_select(hue_effects_choices) if hue_effects_choices else None
+        hue_effect_schema = (
+            cv.multi_select(hue_effects_choices)
+            if hue_choices or len(hue_effects_choices) > 1
+            else None
+        )
         for season in SEASONS:
             key = f"{HUE_EFFECT_PREFIX}{season}"
             value = current.get(key, [])

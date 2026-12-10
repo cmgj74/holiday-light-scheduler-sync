@@ -1,3 +1,6 @@
+## 0.5.17
+- Add: **"Holiday colors" for Hue bulbs** — a new pseudo-effect in the per-season Hue effect selectors. Instead of a bulb animation, the bridge deals one color per bulb from the holiday's pool via `rgb_color` (same shuffle-bag rules as the per-LED mirrors: pool exhausted before repeats, no two adjacent bulbs alike, festive mix enforced for Christmas). It's always offered, even when no bulb advertises native effects — previously the effect dropdown didn't render at all for such bulbs. Scenes still take priority when configured; real effects remain selectable alongside.
+
 ## 0.5.16
 - Change: **the Hue lights multi-select is ordered by the Hue app name (A–Z)** instead of by entity id, so "Extended color light…" bulbs sort under their real names (Porch Lantern, Driveway, Flood…).
 - Change: **the dry run now predicts the Hue behavior too** — it shows the configured Hue scene or effect for the active season, or states plainly "no scene/effect configured — they will not change" instead of staying silent while the bulbs do nothing.

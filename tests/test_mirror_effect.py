@@ -281,5 +281,82 @@ class HueDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_tb.hue.light_label(self._hass({}), "light.x"), "light.x")
 
 
+class HueHolidayColorsTests(unittest.IsolatedAsyncioTestCase):
+    """The Hue bridge deals holiday colors when "Holiday colors" is set."""
+
+    def _bridge(self, calls: list):
+        hue = _tb.hue
+        const = _tb.sys.modules["holiday_light_scheduler_sync.const"]
+        CONF_STATIC_COLORS_PAL = const.CONF_STATIC_COLORS_PAL
+
+        class Services:
+            def __init__(self, calls):
+                self._calls = calls
+
+            async def async_call(self, domain, service, data, blocking=False):
+                self._calls.append((domain, service, dict(data)))
+
+        class Hass:
+            pass
+
+        hass = Hass()
+        hass.services = Services(calls)
+        entry = types.SimpleNamespace(options={
+            CONF_STATIC_COLORS_PAL: {
+                "christmas": ["red", "green", "white"],
+            },
+            "hue_effect_christmas": ["Holiday colors"],
+        })
+        return hue.HueBridge(hass, entry)
+
+    async def test_deals_one_distinct_color_per_bulb(self):
+        calls: list = []
+        bridge = self._bridge(calls)
+        await bridge._apply_holiday_colors(
+            "christmas",
+            ["light.b", "light.a", "light.c"],
+            bridge._options,
+        )
+        turns = [c for c in calls if c[1] == "turn_on"]
+        self.assertEqual(len(turns), 3)
+        # Dealt in entity-id order; colors come from the pool
+        pool = {
+            tuple(_tb.compiler.resolve_color(c))
+            for c in ("red", "green", "white")
+        }
+        rgb = {}
+        for _, _, data in turns:
+            rgb[data["entity_id"]] = tuple(data["rgb_color"])
+            self.assertIn(tuple(data["rgb_color"]), pool)
+        # Distinct colors across bulbs
+        if len(set(rgb.values())) != 3:
+            print("RGBDEBUG:", rgb)
+        self.assertEqual(len(set(rgb.values())), 3)
+        # No two adjacent (entity-id sorted) bulbs share a color
+        ordered = [rgb[e] for e in sorted(rgb)]
+        self.assertTrue(all(a != b for a, b in zip(ordered, ordered[1:])))
+
+    async def test_empty_pool_falls_back_to_white(self):
+        calls: list = []
+        hue = _tb.hue
+        const = _tb.sys.modules["holiday_light_scheduler_sync.const"]
+        CONF_STATIC_COLORS_PAL = const.CONF_STATIC_COLORS_PAL
+        bridge = self._bridge(calls)
+        bridge.entry.options[CONF_STATIC_COLORS_PAL] = {}
+        await bridge._apply_holiday_colors("christmas", ["light.a"], bridge._options)
+        festive = {(255, 0, 0), (0, 255, 0), (255, 255, 255)}
+        self.assertIn(tuple(calls[0][2]["rgb_color"]), festive)
+
+    def test_wants_holiday_colors(self):
+        hue_effects = _tb.sys.modules["holiday_light_scheduler_sync.hue_effects"]
+        HOLIDAY_COLORS_EFFECT = hue_effects.HOLIDAY_COLORS_EFFECT
+        wants_holiday_colors = hue_effects.wants_holiday_colors
+        self.assertTrue(wants_holiday_colors(
+            {"hue_effect_christmas": [HOLIDAY_COLORS_EFFECT]}, "christmas"))
+        self.assertFalse(wants_holiday_colors(
+            {"hue_effect_christmas": ["candle"]}, "christmas"))
+        self.assertFalse(wants_holiday_colors({}, "christmas"))
+
+
 if __name__ == "__main__":
     unittest.main()

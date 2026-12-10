@@ -10,7 +10,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DEFAULT_OPTIONS, DOMAIN
 from .coordinator import HolidayLightCoordinator
-from .hue_effects import effect_for_season
+from .hue_effects import effect_for_season, wants_holiday_colors
 from .hue_scenes import scene_for_season
 from .scheduler import HolidayLightScheduler
 
@@ -73,10 +73,13 @@ class HolidayLightDryRunButton(CoordinatorEntity[HolidayLightCoordinator], Butto
             if predicted:
                 twinkly_line = f"\nTwinkly effect: {predicted}."
         hue_scene = scene_for_season(options, season)
-        hue_effect = effect_for_season(options, season)
         if hue_scene:
             hue_line = f"\nHue scene: {hue_scene}"
-        elif hue_effect:
+        elif wants_holiday_colors(options, season):
+            hue_line = (
+                f"\nHue lights: holiday colors (dealt from the {season} palette)"
+            )
+        elif (hue_effect := effect_for_season(options, season)):
             hue_line = f"\nHue effect: {hue_effect}"
         else:
             hue_line = (
