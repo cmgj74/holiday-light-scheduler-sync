@@ -2043,6 +2043,26 @@ def palette_fits_pool(
     )
 
 
+def palette_matches_holiday(
+    name: str,
+    pool_rgbs: list[list[int]],
+    holiday_id: str,
+) -> bool:
+    """Hard rotation filter: pool-fit plus the festive rule.
+
+    A palette is only rotatable when every stop is near a configured pool
+    color AND, for christmas, its stops carry at least 2 distinct festive
+    kinds (red/green/white) — a single-kind palette (e.g. Candy's red, or a
+    reds-only Sakura) reads as off-theme even when its colors fit the pool.
+    """
+    stops = palette_stops_or_none(name) or []
+    if not palette_fits_pool(stops, pool_rgbs):
+        return False
+    if holiday_id == "christmas" and len(festive_kinds(stops)) < 2:
+        return False
+    return True
+
+
 def plan_season_palette(
     settings: dict | None,
     snapshot: dict,
@@ -2132,12 +2152,10 @@ def plan_season_palette(
                 "score": score,
                 "pool_colors": pool_colors,
             }
-            # Only palettes whose every stop is near a pool color keep the
-            # look inside the configured palette; others are held as
+            # Only palettes that fit the pool and meet the festive rule keep
+            # the look inside the configured palette; others are held as
             # fallback when nothing fits.
-            if palette_fits_pool(
-                palette_stops_or_none(name) or [], pool_rgbs
-            ):
+            if palette_matches_holiday(name, pool_rgbs, holiday_id):
                 scored.append(entry)
             else:
                 unfit.append(entry)
@@ -2320,21 +2338,17 @@ def plan_wled_effect_no_segments(
             for score, name in scored
             if score > -999999
         ]
-        # Keep only palettes whose every stop is near a pool color; unfit
-        # ones are held as fallback when nothing fits.
+        # Keep only palettes that fit the pool and meet the festive rule;
+        # unfit ones are held as fallback when nothing fits.
         unfit_candidates = [
             c
             for c in scored_candidates
-            if not palette_fits_pool(
-                palette_stops_or_none(c["name"]) or [], pool_rgbs
-            )
+            if not palette_matches_holiday(c["name"], pool_rgbs, season)
         ]
         scored_candidates = [
             c
             for c in scored_candidates
-            if palette_fits_pool(
-                palette_stops_or_none(c["name"]) or [], pool_rgbs
-            )
+            if palette_matches_holiday(c["name"], pool_rgbs, season)
         ]
         if not scored_candidates and unfit_candidates:
             scored_candidates = unfit_candidates
