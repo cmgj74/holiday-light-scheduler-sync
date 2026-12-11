@@ -98,7 +98,7 @@ class PerLedRoutingTests(unittest.IsolatedAsyncioTestCase):
         s = self._scheduler()
         calls = {}
 
-        async def fake_effect(session, base, target_info, effect, sync, state):
+        async def fake_effect(session, base, target_info, effect, sync, state, **kw):
             calls["effect"] = effect
 
         async def fail_colors(*a, **k):
@@ -457,3 +457,140 @@ class WledEffectPaletteRotationTests(unittest.TestCase):
         self.assertTrue(result["summary"].endswith(f"({chosen})"))
         for seg in result["payload"]["seg"]:
             self.assertEqual(seg["pal"], result["palette_id"])
+
+
+class TargetCustomPaletteTests(unittest.IsolatedAsyncioTestCase):
+    """Custom palette ids resolve per host — the base differs by WLED version."""
+
+    def _scheduler(self):
+        return _make_scheduler()
+
+    async def test_base_is_version_aware(self):
+        s = self._scheduler()
+        calls = []
+
+        async def fake_get_json(session, url, **kw):
+            calls.append(url)
+            if url.endswith("/json/palettes"):
+                return ["Default"] * 71
+            for slot in range(10):
+                if url.endswith(f"/palette{slot}.json"):
+                    return {"n": f"Custom {slot}", "palette": [[255, 0, 0]]}
+            raise AssertionError(url)
+
+        with unittest.mock.patch.object(scheduler, "_get_json", fake_get_json):
+            # 0.15.x: base 255, 10 slots.
+            mapping = await s._target_custom_palettes(
+                None, "http://t", {"ver": "0.15.4", "arch": "esp8266"}
+            )
+            self.assertEqual(mapping["Custom 0"], 255)
+            self.assertEqual(mapping["Custom 9"], 246)
+            # 16.0.1: base 200.
+            mapping16 = await s._target_custom_palettes(
+                None, "http://t", {"ver": "16.0.1", "arch": "esp8266"}
+            )
+            self.assertEqual(mapping16["Custom 0"], 200)
+
+    async def test_effect_mirror_resolves_custom_palette_across_versions(self):
+        """Main (16, ★ Peppermint = 189) mirrored to a 0.15 host that has
+        ★ Peppermint at 244 (255 − slot 11 → but only 10 slots usable; this
+        host has it installed at a valid slot)."""
+        s = self._scheduler()
+        s._per_led_host_uptime = {}
+        s._unreachable_per_led_hosts = set()
+        s._last_per_led_prepare = {}
+        s._last_per_led_payload = {}
+
+        async def fake_persist():
+            pass
+
+        s._persist_state = fake_persist
+
+        class _Resp:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            def raise_for_status(self):
+                pass
+
+        class _Session:
+            def __init__(self):
+                self.posted = None
+
+            def post(self, url, **kw):
+                self.posted = (url, kw.get("json"))
+                return _Resp()
+
+        session = _Session()
+
+        async def fake_get_json(sess, url, **kw):
+            if url.endswith("/json/palettes"):
+                return ["Default"] * 71  # 0.15.4: 71 built-ins
+            if url.endswith("/palette3.json"):
+                return {"n": "★ Peppermint", "palette": [[255, 0, 0]]}
+            raise AssertionError(url)
+
+        with unittest.mock.patch.object(scheduler, "_get_json", fake_get_json):
+            await s._mirror_main_effect(
+                session, "http://t",
+                {"leds": {"count": 5}, "ver": "0.15.4", "arch": "esp8266"},
+                {"fx": 8, "pal": 189, "sx": 88, "ix": 134},
+                False, None,
+                custom_ids={"★ Peppermint": 189},
+            )
+        seg = session.posted[1]["seg"][0]
+        # ★ Peppermint found on the target at slot 3 → 255 − 3.
+        self.assertEqual(seg["pal"], 252)
+
+    async def test_effect_mirror_falls_back_to_nearest_builtin(self):
+        s = self._scheduler()
+        s._per_led_host_uptime = {}
+        s._unreachable_per_led_hosts = set()
+        s._last_per_led_prepare = {}
+        s._last_per_led_payload = {}
+
+        async def fake_persist():
+            pass
+
+        s._persist_state = fake_persist
+
+        class _Resp:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            def raise_for_status(self):
+                pass
+
+        class _Session:
+            def __init__(self):
+                self.posted = None
+
+            def post(self, url, **kw):
+                self.posted = (url, kw.get("json"))
+                return _Resp()
+
+        session = _Session()
+
+        async def fake_get_json(sess, url, **kw):
+            if url.endswith("/json/palettes"):
+                return ["Default"] * 71
+            raise AssertionError(url)  # no custom palette files
+
+        with unittest.mock.patch.object(scheduler, "_get_json", fake_get_json):
+            await s._mirror_main_effect(
+                session, "http://t",
+                {"leds": {"count": 5}, "ver": "0.15.4", "arch": "esp8266"},
+                {"fx": 8, "pal": 189, "sx": 88, "ix": 134},
+                False, None,
+                custom_ids={"★ Peppermint": 189},
+            )
+        seg = session.posted[1]["seg"][0]
+        # No ★ Peppermint on the target: a built-in palette is chosen, never
+        # the out-of-range raw id (which WLED would clamp to the default).
+        self.assertTrue(0 <= seg["pal"] < 71, seg["pal"])

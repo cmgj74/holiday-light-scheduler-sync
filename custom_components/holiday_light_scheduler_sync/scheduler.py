@@ -32,6 +32,7 @@ from .compiler import (
     resolve_color,
     rgb_to_hex,
     ensure_festive_mix,
+    palette_slots,
     MAX_LEDS_PER_PAYLOAD,
     PREPARE_SETTLE_SECONDS,
     SEASON_PALETTE_FX,
@@ -1477,6 +1478,7 @@ class HolidayLightScheduler:
                     await self._mirror_main_effect(
                         session, base, target_info, uniform_effect,
                         sync_brightness, main_state,
+                        custom_ids=data.get("custom_palette_ids", {}),
                     )
                     continue
                 if len(main_segments) >= 2:
@@ -1487,15 +1489,9 @@ class HolidayLightScheduler:
 
                 target_palettes = await _get_json(session, f"{base}/json/palettes")
                 names = [str(name) for name in target_palettes if isinstance(name, str)]
-                target_custom: dict[str, int] = {}
-                for slot in range(24):
-                    try:
-                        preset = await _get_json(session, f"{base}/palette{slot}.json")
-                    except Exception:
-                        continue
-                    preset_name = preset.get("n")
-                    if isinstance(preset_name, str) and preset_name:
-                        target_custom[preset_name] = 200 - slot
+                target_custom = await self._target_custom_palettes(
+                    session, base, target_info
+                )
                 if main_palette in set(target_custom.values()):
                     palette_id = main_palette
                 else:
@@ -1571,7 +1567,8 @@ class HolidayLightScheduler:
         effect = self._main_effect_info(main_state)
         if effect:
             await self._mirror_main_effect(
-                session, base, target_info, effect, sync_brightness, main_state
+                session, base, target_info, effect, sync_brightness,
+                main_state, custom_ids=data.get("custom_palette_ids", {}),
             )
             return
         palettes = options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
@@ -1674,6 +1671,33 @@ class HolidayLightScheduler:
             "ix": first_key[3],
         }
 
+    async def _target_custom_palettes(
+        self,
+        session: aiohttp.ClientSession,
+        base: str,
+        target_info: dict,
+    ) -> dict[str, int]:
+        """Probe a secondary host's installed custom palette files.
+
+        The custom palette id base differs by WLED version (0.15: 255 − slot,
+        16.0.1: 200 − slot) and the usable slot count by version and arch;
+        ``palette_slots`` knows both, so the mapping is exact per host. Only
+        slots that map to a runtime-valid id are returned.
+        """
+        palette_base, max_slots = palette_slots(target_info or {})
+        custom: dict[str, int] = {}
+        for slot in range(min(max_slots, 24)):
+            try:
+                preset = await _get_json(
+                    session, f"{base}/palette{slot}.json"
+                )
+            except Exception:
+                continue
+            name = preset.get("n")
+            if isinstance(name, str) and name:
+                custom[name] = palette_base - slot
+        return custom
+
     async def _mirror_main_effect(
         self,
         session: aiohttp.ClientSession,
@@ -1682,6 +1706,7 @@ class HolidayLightScheduler:
         effect: dict,
         sync_brightness: bool,
         main_state: dict | None = None,
+        custom_ids: dict[str, int] | None = None,
     ) -> None:
         """Put the main's current effect on a per-LED host's whole strip.
 
@@ -1690,12 +1715,41 @@ class HolidayLightScheduler:
         stored for restart recovery like a color deal.
         """
         led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
+        # Resolve the palette for THIS host. Built-in ids are stable, but the
+        # custom palette base differs by WLED version (16.0.1 uses 200 − slot,
+        # 0.15 uses 255 − slot), so a raw id copy from the main clamps to the
+        # default palette on hosts running a different version.
+        palette_id = int(effect["pal"])
+        try:
+            target_palettes = await _get_json(
+                session, f"{base}/json/palettes"
+            )
+            names = [str(n) for n in target_palettes if isinstance(n, str)]
+        except Exception:
+            names = []
+        if names and not 0 <= palette_id < len(names):
+            reverse = {int(v): n for n, v in (custom_ids or {}).items()}
+            main_name = reverse.get(palette_id)
+            if main_name:
+                target_custom = await self._target_custom_palettes(
+                    session, base, target_info
+                )
+                if main_name in target_custom:
+                    palette_id = target_custom[main_name]
+                else:
+                    # Not installed on this host (or no free custom slot):
+                    # nearest built-in palette of the same color family.
+                    palette_id = choose_palette_id(
+                        palette_id, custom_ids, names, target_custom
+                    )
+            else:
+                palette_id = 0
         seg = {
             "id": 0,
             "start": 0,
             "stop": led_count,
             "fx": effect["fx"],
-            "pal": effect["pal"],
+            "pal": palette_id,
             "sx": effect["sx"],
             "ix": effect["ix"],
             "frz": False,
@@ -1723,7 +1777,7 @@ class HolidayLightScheduler:
         self._unreachable_per_led_hosts.discard(host)
         _LOGGER.info(
             "Mirrored main effect fx=%s (pal=%s) to %s (%d LEDs)",
-            effect["fx"], effect["pal"], host, led_count,
+            effect["fx"], palette_id, host, led_count,
         )
 
     async def _post_led_colors(
