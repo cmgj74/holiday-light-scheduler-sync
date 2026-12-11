@@ -33,6 +33,7 @@ from .compiler import (
     rgb_to_hex,
     ensure_festive_mix,
     palette_slots,
+    palette_stops_or_none,
     MAX_LEDS_PER_PAYLOAD,
     PREPARE_SETTLE_SECONDS,
     SEASON_PALETTE_FX,
@@ -1072,6 +1073,11 @@ class HolidayLightScheduler:
                 seg["pal"] = palette_id
             result["palette_id"] = palette_id
             result["palette_name"] = palette_name
+            # The chosen palette's gradient stops, so the Hue bridge deals
+            # bulb colors from what the strip actually displays.
+            result["palette_colors"] = [
+                list(c) for c in (palette_stops_or_none(palette_name) or [])
+            ]
         # Effect shuffle bag: the planner picks one favorite at random;
         # rotate through ALL favorites instead — each is dealt once before
         # any repeats, and a new bag never leads with the last-used effect.
@@ -1157,6 +1163,12 @@ class HolidayLightScheduler:
                         chosen_palette_label
                     )
             resolved_pool_colors = chosen["pool_colors"]
+        # The palette's own gradient stops: what the strip actually displays.
+        # The Hue bridge deals bulb colors from these so the bulbs match the
+        # running look instead of the raw configured pool.
+        palette_colors = [
+            list(c) for c in (palette_stops_or_none(chosen_palette_label) or [])
+        ]
 
         # Apply the chosen palette's id and three pool colors to each segment.
         # sx/ix (speed/intensity) are set per-segment by apply_palette_to_segments
@@ -1177,6 +1189,7 @@ class HolidayLightScheduler:
             "palette_name": chosen_palette_label,
             "scored_candidates": scored,
             "pool_colors": resolved_pool_colors,
+            "palette_colors": palette_colors,
             "colors": [c for seg in seg_updates for c in seg["col"]],
             "fx": SEASON_PALETTE_FX,
             "speed": int(planned.get("speed", SEASON_PALETTE_SPEED)),
@@ -1458,6 +1471,7 @@ class HolidayLightScheduler:
                     "static_colors": result.get("mode") in ("static_colors", "variegated_colors")
                     or result.get("sub_mode") in ("static", "variegated"),
                     "colors": result.get("colors", []),
+                    "palette_colors": result.get("palette_colors", []),
                 },
             )
             # Give WLED a moment to apply the look before the mirror reads its

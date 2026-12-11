@@ -160,21 +160,30 @@ class HueBridge:
         return {**DEFAULT_OPTIONS, **self.entry.options}
 
     async def _apply_holiday_colors(
-        self, season: str, entity_ids: list[str], options: dict[str, Any]
+        self,
+        season: str,
+        entity_ids: list[str],
+        options: dict[str, Any],
+        palette_colors: list[list[int]] | None = None,
     ) -> None:
         """Set each selected bulb to its own color from the holiday's pool.
 
         Same shuffle-bag rules as the per-LED mirrors: the pool's distinct
         colors are exhausted before any repeats, and — dealing in entity-id
         order — no two adjacent bulbs share a color.
+
+        ``palette_colors`` are the gradient stops of the palette the current
+        look actually chose; when present they are preferred over the static
+        pool so the bulbs match the colors the strip is displaying.
         """
         palettes = options.get(
             CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL]
         )
         palette = palettes.get(season) or palettes.get("normal") or []
+        pool_entries: list = palette_colors or palette
         pool: list[list[int]] = []
         seen: set[tuple[int, int, int]] = set()
-        for entry in palette:
+        for entry in pool_entries:
             c = resolve_color(entry)
             key = tuple(c)
             if key not in seen:
@@ -266,7 +275,12 @@ class HueBridge:
             # "Holiday colors": deal one color per bulb from the holiday's
             # pool (shuffle-bag rules) instead of running a bulb animation.
             if HOLIDAY_COLORS_EFFECT in effects_for_season(options, season):
-                await self._apply_holiday_colors(season, entity_ids, options)
+                await self._apply_holiday_colors(
+                    season,
+                    entity_ids,
+                    options,
+                    event.data.get("palette_colors") or [],
+                )
                 self._last_scene_time = dt_util.now()
                 return
 
