@@ -196,6 +196,11 @@ def mirror_payload(
         "frz": False,
         "col": colors,
     }
+    # Effects that draw from custom params instead of the palette need these
+    # to render identically to the main.
+    for key in ("c1", "c2", "c3"):
+        if segment.get(key) is not None:
+            mirrored[key] = segment[key]
     if include_palette:
         mirrored["pal"] = int(palette_id)
 

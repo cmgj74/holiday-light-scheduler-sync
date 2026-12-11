@@ -1787,12 +1787,21 @@ class HolidayLightScheduler:
         fx = int(seg.get("fx") or 0)
         if fx == 0:
             return None
-        return {
+        info = {
             "fx": fx,
             "pal": int(seg.get("pal") or 0),
             "sx": int(seg.get("sx") or 128),
             "ix": int(seg.get("ix") or 128),
         }
+        # Some effects draw from the segment's base colors and custom params
+        # instead of the palette; carry them so mirrors render identically.
+        col = seg.get("col")
+        if isinstance(col, list) and col:
+            info["col"] = col
+        for key in ("c1", "c2", "c3"):
+            if seg.get(key) is not None:
+                info[key] = seg[key]
+        return info
 
     @staticmethod
     def _uniform_main_effect(main_state: dict | None) -> dict | None:
@@ -1961,6 +1970,13 @@ class HolidayLightScheduler:
             "ix": effect["ix"],
             "frz": False,
         }
+        # Effects that draw from segment colors or custom params (not the
+        # palette) need the main's col/c1/c2/c3 to render identically.
+        if effect.get("col") is not None:
+            seg["col"] = effect["col"]
+        for key in ("c1", "c2", "c3"):
+            if effect.get(key) is not None:
+                seg[key] = effect[key]
         payload: dict = {"on": True, "tt": 0, "seg": [seg]}
         if sync_brightness:
             payload["bri"] = int((main_state or {}).get("bri") or 255)
