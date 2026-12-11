@@ -5,7 +5,7 @@ Twinkly holiday lights.
 
 ## Status
 
-Current release: **v0.5.26**. Marketplace/HACS-ready, documented and covered by a test suite.
+Current release: **v0.5.34**. Marketplace/HACS-ready, documented and covered by a test suite.
 
 ## What it does
 
@@ -53,7 +53,7 @@ have run).
 - **random** — picks a look from the library each cycle, rebuilt as a recipe for your lights.
 - **static** — solid static colors only (no effects); each segment gets one color from that season's palette.
 - **variegated** — one random palette color per LED across the controller, as a mixed/variegated look.
-- **season_palette** — runs WLED's per-segment palette (fx 34): each segment gets the season's holiday palette, chosen by scoring candidate palettes (built-in and your ★ custom palettes) against the season's color pool. The palette rotates each apply.
+- **season_palette** — runs WLED's per-segment palette (fx 34): each segment gets the season's holiday palette, chosen by scoring candidate palettes (built-in and your ★ custom palettes) against the season's color pool. Only palettes whose colors actually fit the pool — and, for Christmas, carry at least two festive kinds (red/green/white) — are rotated; the palette rotates each apply via a shuffle bag.
 - **wled_effect_no_segments** — runs your **favorite WLED effects** (selected from the main's effect list) across all existing segments. Effects, palettes, speed and intensity follow the holiday: the holiday's scored palette rotates each apply, up to three pool colors are set as base colors, and one shared speed/intensity is rolled per apply from the configured min–max sliders. The main's current brightness is preserved.
 
 Static and variegated modes are **WLED-only**: the Govee, Hue and Twinkly
@@ -125,9 +125,16 @@ zones are filtered out — actual lights only, shown as "Friendly Name
 For each season you can choose a **scene**, a **native effect**, or the special
 **Holiday colors** pseudo-effect. Priority per apply: scene first, then
 Holiday colors, then the native effect. **Holiday colors** deals one color per
-bulb from the season's palette (entity-id order, festive mix rules) via
-`light.turn_on` with `rgb_color` — it works on any Hue light, including ones
-that expose no native effect list.
+bulb from the palette the current look actually chose (its gradient stops, so
+the bulbs match the colors the strip is displaying; falls back to the season's
+static palette) in entity-id order with festive mix rules, via `light.turn_on`
+with `rgb_color` — it works on any Hue light, including ones that expose no
+native effect list.
+
+Options can also be changed without restarting Home Assistant via the
+`holiday_light_scheduler_sync.update_options` service: pass an `options` map of
+known option keys (e.g. `favorite_effects`, `hue_entities`, `speed_min`/`speed_max`)
+and the entry updates and reloads immediately.
 
 No Hue lights configured or discovered means the bridge is off.
 
