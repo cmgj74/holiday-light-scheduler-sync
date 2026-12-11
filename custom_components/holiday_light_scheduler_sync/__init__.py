@@ -163,6 +163,7 @@ def _register_service(hass: HomeAssistant) -> None:
         else:
             runtimes = list(hass.data.get(DOMAIN, {}).values())
         changes = dict(call.data.get("options") or {})
+        updated: list[str] = []
         for runtime in runtimes:
             entry = runtime["coordinator"].config_entry
             # Known keys: anything with a default, plus any key the entry
