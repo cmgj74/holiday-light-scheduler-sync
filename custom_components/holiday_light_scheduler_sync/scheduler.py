@@ -989,6 +989,19 @@ class HolidayLightScheduler:
         if chosen is not None:
             palette_id = chosen["palette_id"]
             palette_name = chosen["name"]
+            if palette_id == 0 and palette_name not in (
+                data.get("custom_palette_ids") or {}
+            ):
+                # Built-in palette: resolve its real id from the main's
+                # palette list — id 0 is the Default palette, which shows
+                # colors outside the holiday pool.
+                builtin_names = [
+                    str(n)
+                    for n in (data.get("palettes") or [])
+                    if isinstance(n, str)
+                ]
+                if palette_name in builtin_names:
+                    palette_id = builtin_names.index(palette_name)
             for seg in (result.get("payload") or {}).get("seg", []):
                 seg["pal"] = palette_id
             result["palette_id"] = palette_id
@@ -1041,6 +1054,21 @@ class HolidayLightScheduler:
             chosen_palette_label = chosen["name"]
             chosen_summary = f"season palette: {chosen['name']}"
             resolved_palette_id = chosen["palette_id"]
+            if resolved_palette_id == 0 and chosen_palette_label not in (
+                data.get("custom_palette_ids") or {}
+            ):
+                # Built-in palette: resolve its real id from the main's
+                # palette list — id 0 is the Default palette, which shows
+                # colors outside the holiday pool.
+                builtin_names = [
+                    str(n)
+                    for n in (data.get("palettes") or [])
+                    if isinstance(n, str)
+                ]
+                if chosen_palette_label in builtin_names:
+                    resolved_palette_id = builtin_names.index(
+                        chosen_palette_label
+                    )
             resolved_pool_colors = chosen["pool_colors"]
 
         # Apply the chosen palette's id and three pool colors to each segment.
@@ -1433,6 +1461,9 @@ class HolidayLightScheduler:
             ]
         except Exception:
             main_fx_names = []
+        main_palette_names = [
+            str(n) for n in (data.get("palettes") or []) if isinstance(n, str)
+        ]
 
         for host_entry in hosts:
             host = host_entry["host"]
@@ -1472,6 +1503,7 @@ class HolidayLightScheduler:
                         session, base, target_info, options, data,
                         main_state, sync_brightness,
                         main_fx_names=main_fx_names,
+                        main_palette_names=main_palette_names,
                     )
                     continue
 
@@ -1494,6 +1526,7 @@ class HolidayLightScheduler:
                         sync_brightness, main_state,
                         custom_ids=data.get("custom_palette_ids", {}),
                         main_fx_names=main_fx_names,
+                        main_palette_names=main_palette_names,
                     )
                     if applied:
                         continue
@@ -1573,6 +1606,7 @@ class HolidayLightScheduler:
         main_state: dict | None = None,
         sync_brightness: bool = True,
         main_fx_names: list[str] | None = None,
+        main_palette_names: list[str] | None = None,
     ) -> None:
         """Mirror the main to a per-LED host.
 
@@ -1590,6 +1624,7 @@ class HolidayLightScheduler:
                 session, base, target_info, effect, sync_brightness,
                 main_state, custom_ids=data.get("custom_palette_ids", {}),
                 main_fx_names=main_fx_names,
+                main_palette_names=main_palette_names,
             )
             if applied:
                 return
@@ -1731,6 +1766,7 @@ class HolidayLightScheduler:
         main_state: dict | None = None,
         custom_ids: dict[str, int] | None = None,
         main_fx_names: list[str] | None = None,
+        main_palette_names: list[str] | None = None,
     ) -> bool:
         """Put the main's current effect on a per-LED host's whole strip.
 
@@ -1764,10 +1800,11 @@ class HolidayLightScheduler:
                 if main_name not in target_fx_names:
                     return False
                 fx_id = target_fx_names.index(main_name)
-        # Resolve the palette for THIS host. Built-in ids are stable, but the
-        # custom palette base differs by WLED version (16.0.1 uses 200 − slot,
-        # 0.15 uses 255 − slot), so a raw id copy from the main clamps to the
-        # default palette on hosts running a different version.
+        # Resolve the palette for THIS host. Built-in ids are stable within a
+        # version but the lists differ between WLED versions (16.x has 72
+        # palettes, 0.15 has 71), and the custom palette base differs too
+        # (16.0.1: 200 − slot, 0.15: 255 − slot) — so a raw id copy from the
+        # main can land on the wrong palette or clamp to the default.
         palette_id = int(effect["pal"])
         try:
             target_palettes = await _get_json(
@@ -1776,23 +1813,37 @@ class HolidayLightScheduler:
             names = [str(n) for n in target_palettes if isinstance(n, str)]
         except Exception:
             names = []
-        if names and not 0 <= palette_id < len(names):
-            reverse = {int(v): n for n, v in (custom_ids or {}).items()}
-            main_name = reverse.get(palette_id)
-            if main_name:
-                target_custom = await self._target_custom_palettes(
-                    session, base, target_info
-                )
-                if main_name in target_custom:
-                    palette_id = target_custom[main_name]
-                else:
-                    # Not installed on this host (or no free custom slot):
-                    # nearest built-in palette of the same color family.
-                    palette_id = choose_palette_id(
-                        palette_id, custom_ids, names, target_custom
+        if names:
+            resolved: int | None = None
+            # Built-in palette: match by name against the target's list.
+            main_pal_name = (
+                main_palette_names[palette_id]
+                if main_palette_names
+                and 0 <= palette_id < len(main_palette_names)
+                else None
+            )
+            if main_pal_name and main_pal_name in names:
+                resolved = names.index(main_pal_name)
+            elif not 0 <= palette_id < len(names):
+                # Custom palette or unknown: resolve via the custom files.
+                reverse = {int(v): n for n, v in (custom_ids or {}).items()}
+                main_name = reverse.get(palette_id)
+                if main_name:
+                    target_custom = await self._target_custom_palettes(
+                        session, base, target_info
                     )
-            else:
-                palette_id = 0
+                    if main_name in target_custom:
+                        resolved = target_custom[main_name]
+                    else:
+                        # Not installed on this host (or no free custom
+                        # slot): nearest built-in of the same color family.
+                        resolved = choose_palette_id(
+                            palette_id, custom_ids, names, target_custom
+                        )
+                else:
+                    resolved = 0
+            if resolved is not None:
+                palette_id = resolved
         seg = {
             "id": 0,
             "start": 0,

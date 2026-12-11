@@ -688,3 +688,83 @@ class EffectNameResolutionTests(unittest.IsolatedAsyncioTestCase):
             main_state={"mainseg": 0, "seg": [{"fx": 34, "pal": 9}]},
         )
         self.assertEqual(len(deals["colors"]), 5)
+
+
+class BuiltinPaletteResolutionTests(unittest.IsolatedAsyncioTestCase):
+    """Built-in palettes resolve to their real id, never the Default (0)."""
+
+    def test_wled_effect_mode_resolves_builtin_palette_id(self):
+        s = _make_scheduler()
+        s._season_palette_bag = []
+        s._season_palette_bag_key = None
+        s._season_palette_last_used = {}
+        fake = {
+            "mode": "wled_effect_no_segments",
+            "summary": "wled effect: Colorflow (C9)",
+            "palette_id": 0,
+            "palette_name": "C9",
+            "scored_candidates": PaletteRotationTests._scored(["C9"]),
+            "pool_colors": [[255, 0, 0]],
+            "payload": {"seg": [{"id": 0, "pal": 0}]},
+        }
+        orig = scheduler.plan_wled_effect_no_segments
+        scheduler.plan_wled_effect_no_segments = lambda *a, **k: fake
+        try:
+            result = s._plan_wled_effect_mode(
+                {"palettes": ["Default", "Rainbow", "C9"]}, {}, "christmas", None
+            )
+        finally:
+            scheduler.plan_wled_effect_no_segments = orig
+        self.assertEqual(result["palette_id"], 2)  # C9's index, not 0
+        self.assertEqual(result["payload"]["seg"][0]["pal"], 2)
+
+    async def test_mirror_resolves_builtin_palette_across_versions(self):
+        # Main (16.x, 72 palettes) sends C9=48; a 0.15 host (71 palettes)
+        # has C9 at 47: the mirror must match by name.
+        s = _make_scheduler()
+        s._per_led_host_uptime = {}
+        s._unreachable_per_led_hosts = set()
+        s._last_per_led_prepare = {}
+        s._last_per_led_payload = {}
+
+        async def fake_persist():
+            pass
+
+        s._persist_state = fake_persist
+
+        class _Resp:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            def raise_for_status(self):
+                pass
+
+        class _Session:
+            def __init__(self):
+                self.posted = None
+
+            def post(self, url, **kw):
+                self.posted = (url, kw.get("json"))
+                return _Resp()
+
+        session = _Session()
+        main_palettes = ["Default"] * 48 + ["C9"] + ["filler"] * 23
+        target_palettes = ["Default"] * 47 + ["C9"] + ["filler"] * 23
+
+        async def fake_get_json(sess, url, **kw):
+            if url.endswith("/json/palettes"):
+                return target_palettes
+            raise AssertionError(url)
+
+        with unittest.mock.patch.object(scheduler, "_get_json", fake_get_json):
+            applied = await s._mirror_main_effect(
+                session, "http://t", {"leds": {"count": 5}},
+                {"fx": 8, "pal": 48, "sx": 88, "ix": 134},
+                False, None,
+                main_palette_names=main_palettes,
+            )
+        self.assertTrue(applied)
+        self.assertEqual(session.posted[1]["seg"][0]["pal"], 47)
