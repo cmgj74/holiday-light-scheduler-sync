@@ -222,6 +222,11 @@ class HolidayLightScheduler:
         # Last palette label chosen per season, so the first entry of a new
         # shuffle bag never repeats the previous season's last pick.
         self._season_palette_last_used: dict[str, str] = {}
+        # Favorite-effect shuffle bag: every favorite WLED effect is dealt
+        # once before any repeats, rebuilt when the favorite set changes.
+        self._effect_bag: list[str] = []
+        self._effect_bag_key: str | None = None
+        self._effect_last_used: str | None = None
         self._enabled = bool(
             self._options().get(CONF_ENABLED, DEFAULT_OPTIONS[CONF_ENABLED])
         )
@@ -313,6 +318,15 @@ class HolidayLightScheduler:
             self._season_palette_last_used = {
                 str(k): str(v) for k, v in last_used.items()
             }
+        effect_bag = data.get("effect_bag", [])
+        if isinstance(effect_bag, list):
+            self._effect_bag = [str(b) for b in effect_bag]
+        effect_bag_key = data.get("effect_bag_key")
+        if isinstance(effect_bag_key, str):
+            self._effect_bag_key = effect_bag_key
+        effect_last = data.get("effect_last_used")
+        if isinstance(effect_last, str):
+            self._effect_last_used = effect_last
 
     def _cancel_look_timer(self) -> None:
         """Cancel the pending look timer. Every reschedule goes through here,
@@ -954,6 +968,58 @@ class HolidayLightScheduler:
             "pool_colors": entry.get("pool_colors", []),
         }
 
+    def _rotate_wled_effect(
+        self,
+        effect_pool: list[str],
+        *,
+        consume: bool = True,
+    ) -> str | None:
+        """Pick the next favorite WLED effect from the effect shuffle bag.
+
+        Every effect in ``effect_pool`` is dealt once before any repeats
+        (fresh shuffle each cycle), and a new bag never leads with the
+        last-used effect. The bag rebuilds when the favorite set changes.
+        With ``consume=False`` (dry runs) nothing is popped or persisted.
+
+        Returns the effect name, or None when the pool is empty.
+        """
+        if not effect_pool:
+            return None
+        bag_key = hashlib.sha256(
+            json.dumps(sorted(effect_pool)).encode()
+        ).hexdigest()[:16]
+        rebuild = self._effect_bag_key != bag_key or not self._effect_bag
+        names: list[str] | None = None
+        if rebuild:
+            names = list(effect_pool)
+            bag_rng = random.Random(f"effects|{bag_key}")
+            # Shuffle until the first entry isn't the last-used effect.
+            for _ in range(10):
+                bag_rng.shuffle(names)
+                if names[0] != self._effect_last_used:
+                    break
+            if consume:
+                self._effect_bag = names
+                self._effect_bag_key = bag_key
+        if consume:
+            # Mutate the stored bag in place so popped effects stay dealt.
+            order = self._effect_bag if self._effect_bag else (names or [])
+        else:
+            order = list(self._effect_bag) if names is None else names
+        chosen: str | None = None
+        while order:
+            candidate = order[0]
+            if consume:
+                order.pop(0)
+            else:
+                order.pop(0)
+            if candidate in effect_pool:
+                chosen = candidate
+                break
+        if consume and chosen is not None:
+            self._effect_last_used = chosen
+        return chosen
+
     def _plan_wled_effect_mode(
         self,
         data: dict[str, Any],
@@ -1006,10 +1072,31 @@ class HolidayLightScheduler:
                 seg["pal"] = palette_id
             result["palette_id"] = palette_id
             result["palette_name"] = palette_name
-            # Summary is "wled effect: <name> (<palette>)" — swap the palette.
+        # Effect shuffle bag: the planner picks one favorite at random;
+        # rotate through ALL favorites instead — each is dealt once before
+        # any repeats, and a new bag never leads with the last-used effect.
+        valid_effects = [
+            str(e)
+            for e in (data.get("effects") or [])
+            if isinstance(e, str) and e.strip()
+        ]
+        favorites = [
+            str(e)
+            for e in (options.get("favorite_effects") or [])
+            if isinstance(e, str) and e.strip()
+        ]
+        effect_pool = [e for e in favorites if e in valid_effects] or valid_effects
+        effect_name = self._rotate_wled_effect(effect_pool, consume=consume)
+        if effect_name and effect_name in valid_effects:
+            fx_index = valid_effects.index(effect_name)
+            for seg in (result.get("payload") or {}).get("seg", []):
+                seg["fx"] = fx_index
+            palette_label = result.get("palette_name")
             result["summary"] = (
-                result["summary"].split(" (")[0] + f" ({palette_name})"
+                f"wled effect: {effect_name}"
+                + (f" ({palette_label})" if palette_label else "")
             )
+            result["effect_name"] = effect_name
         return result
 
     def _plan_season_palette_mode(
@@ -1407,6 +1494,9 @@ class HolidayLightScheduler:
                 "season_palette_last_used": dict(
                     self._season_palette_last_used
                 ),
+                "effect_bag": list(self._effect_bag),
+                "effect_bag_key": self._effect_bag_key,
+                "effect_last_used": self._effect_last_used,
                 "per_led_payload": dict(self._last_per_led_payload),
                 "per_led_prepare": dict(self._last_per_led_prepare),
             }
@@ -1520,6 +1610,7 @@ class HolidayLightScheduler:
                     if (s.get("stop") or 0) > (s.get("start") or 0)
                 ]
                 uniform_effect = self._uniform_main_effect(main_state)
+                effect_unavailable = False
                 if uniform_effect:
                     applied = await self._mirror_main_effect(
                         session, base, target_info, uniform_effect,
@@ -1530,11 +1621,27 @@ class HolidayLightScheduler:
                     )
                     if applied:
                         continue
-                    # The main's effect is not available on this host:
-                    # fall through to sample its colors instead.
-                if len(main_segments) >= 2:
+                    # The main's effect is not available on this host (older
+                    # WLED build). Sampling the main's segments would paint a
+                    # flat solid — an effect-driven look keeps the animated
+                    # colors in the palette, not in the base col — so fall
+                    # through to the per-LED color deal instead.
+                    effect_unavailable = True
+                if len(main_segments) >= 2 and not effect_unavailable:
                     await self._replicate_look(
                         session, base, target_info, main_state, sync_brightness
+                    )
+                    continue
+
+                if effect_unavailable:
+                    # The main's animated look can't be reproduced here: give
+                    # this host the per-LED color deal (its _mirror_main_effect
+                    # retry is cheap and idempotent) instead of a flat solid.
+                    await self._mirror_per_led(
+                        session, base, target_info, options, data,
+                        main_state, sync_brightness,
+                        main_fx_names=main_fx_names,
+                        main_palette_names=main_palette_names,
                     )
                     continue
 

@@ -428,6 +428,46 @@ class PaletteRotationTests(unittest.TestCase):
         self.assertIsNone(self._s()._rotate_season_palette("christmas", [], [], {}))
 
 
+class EffectRotationTests(unittest.TestCase):
+    """_rotate_wled_effect deals each favorite once before any repeats."""
+
+    def _s(self):
+        s = _make_scheduler()
+        s._effect_bag = []
+        s._effect_bag_key = None
+        s._effect_last_used = None
+        return s
+
+    def test_rotation_uses_each_effect_once_per_cycle(self):
+        s = self._s()
+        effects = ["A", "B", "C"]
+        picked = [s._rotate_wled_effect(effects) for _ in range(3)]
+        self.assertEqual(sorted(picked), effects)
+        # Bag exhausted: the next pick rebuilds and still returns one.
+        self.assertIn(s._rotate_wled_effect(effects), effects)
+
+    def test_peek_does_not_consume_and_matches_real_pick(self):
+        s = self._s()
+        effects = ["A", "B", "C"]
+        peeked = s._rotate_wled_effect(effects, consume=False)
+        real = s._rotate_wled_effect(effects)
+        self.assertEqual(peeked, real)
+        second = s._rotate_wled_effect(effects)
+        self.assertNotEqual(real, second)
+
+    def test_rebuild_never_leads_with_last_used(self):
+        s = self._s()
+        effects = ["A", "B", "C"]
+        first = s._rotate_wled_effect(effects)
+        s._effect_bag = []
+        s._effect_bag_key = None
+        second = s._rotate_wled_effect(effects)
+        self.assertNotEqual(first, second)
+
+    def test_empty_pool_returns_none(self):
+        self.assertIsNone(self._s()._rotate_wled_effect([]))
+
+
 class WledEffectPaletteRotationTests(unittest.TestCase):
     """_plan_wled_effect_mode applies the rotated palette to the payload."""
 
