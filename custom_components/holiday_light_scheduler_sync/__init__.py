@@ -163,14 +163,21 @@ def _register_service(hass: HomeAssistant) -> None:
         else:
             runtimes = list(hass.data.get(DOMAIN, {}).values())
         changes = dict(call.data.get("options") or {})
-        unknown = [k for k in changes if k not in DEFAULT_OPTIONS]
-        if unknown:
-            _LOGGER.warning("update_options: unknown keys ignored: %s", unknown)
-            for key in unknown:
-                changes.pop(key)
-        updated: list[str] = []
         for runtime in runtimes:
             entry = runtime["coordinator"].config_entry
+            # Known keys: anything with a default, plus any key the entry
+            # already stores (options like favorite_effects have no default).
+            unknown = [
+                k
+                for k in changes
+                if k not in DEFAULT_OPTIONS and k not in entry.options
+            ]
+            if unknown:
+                _LOGGER.warning(
+                    "update_options: unknown keys ignored: %s", unknown
+                )
+                for key in unknown:
+                    changes.pop(key)
             new_options = {**entry.options, **changes}
             hass.config_entries.async_update_entry(entry, options=new_options)
             updated.append(entry.entry_id)
