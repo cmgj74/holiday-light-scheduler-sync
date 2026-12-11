@@ -55,7 +55,7 @@ update_options:
         text:
     options:
       name: Options
-      description: Option keys and their new values, e.g. {"favorite_effects": ["Colorloop"]}.
+      description: 'Option keys and their new values, e.g. {"favorite_effects": ["Colorloop"]}.'
       required: true
       selector:
         object:
