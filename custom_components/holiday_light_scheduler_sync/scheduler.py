@@ -1423,6 +1423,16 @@ class HolidayLightScheduler:
         segment = (main_state.get("seg") or [{}])[0]
         main_palette = int(segment.get("pal") or 0)
         custom_ids = data.get("custom_palette_ids", {})
+        # The main's effect names, so secondaries running a different WLED
+        # version can match the effect by name instead of by index.
+        try:
+            main_fx_names = [
+                str(n)
+                for n in await _get_json(session, f"{main_base}/json/effects")
+                if isinstance(n, str)
+            ]
+        except Exception:
+            main_fx_names = []
 
         for host_entry in hosts:
             host = host_entry["host"]
@@ -1458,7 +1468,11 @@ class HolidayLightScheduler:
                 self._unreachable_per_led_hosts.discard(host)
 
                 if mode == "per_led":
-                    await self._mirror_per_led(session, base, target_info, options, data, main_state, sync_brightness)
+                    await self._mirror_per_led(
+                        session, base, target_info, options, data,
+                        main_state, sync_brightness,
+                        main_fx_names=main_fx_names,
+                    )
                     continue
 
                 # A multi-segment main look (static/variegated partition the
@@ -1475,12 +1489,16 @@ class HolidayLightScheduler:
                 ]
                 uniform_effect = self._uniform_main_effect(main_state)
                 if uniform_effect:
-                    await self._mirror_main_effect(
+                    applied = await self._mirror_main_effect(
                         session, base, target_info, uniform_effect,
                         sync_brightness, main_state,
                         custom_ids=data.get("custom_palette_ids", {}),
+                        main_fx_names=main_fx_names,
                     )
-                    continue
+                    if applied:
+                        continue
+                    # The main's effect is not available on this host:
+                    # fall through to sample its colors instead.
                 if len(main_segments) >= 2:
                     await self._replicate_look(
                         session, base, target_info, main_state, sync_brightness
@@ -1554,23 +1572,28 @@ class HolidayLightScheduler:
         data: dict,
         main_state: dict | None = None,
         sync_brightness: bool = True,
+        main_fx_names: list[str] | None = None,
     ) -> None:
         """Mirror the main to a per-LED host.
 
         When the main is running an animated effect (fx != 0), the host gets
         that same effect — same fx, palette, speed and intensity — so the
         secondaries read as part of the show. When the main shows solid
-        colors (fx == 0), the host gets the per-LED shuffle-bag deal instead:
-        each LED a distinct holiday color, no two adjacent alike.
+        colors (fx == 0), or its effect is unavailable on this host, the host
+        gets the per-LED shuffle-bag deal instead: each LED a distinct
+        holiday color, no two adjacent alike.
         """
         led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
         effect = self._main_effect_info(main_state)
         if effect:
-            await self._mirror_main_effect(
+            applied = await self._mirror_main_effect(
                 session, base, target_info, effect, sync_brightness,
                 main_state, custom_ids=data.get("custom_palette_ids", {}),
+                main_fx_names=main_fx_names,
             )
-            return
+            if applied:
+                return
+            # Effect unavailable on this host: fall through to the deal.
         palettes = options.get(CONF_STATIC_COLORS_PAL, DEFAULT_OPTIONS[CONF_STATIC_COLORS_PAL])
         season = data.get("season", "normal")
         palette = palettes.get(season, palettes.get("normal", [[255, 255, 255]]))
@@ -1707,14 +1730,40 @@ class HolidayLightScheduler:
         sync_brightness: bool,
         main_state: dict | None = None,
         custom_ids: dict[str, int] | None = None,
-    ) -> None:
+        main_fx_names: list[str] | None = None,
+    ) -> bool:
         """Put the main's current effect on a per-LED host's whole strip.
 
         Same fx, palette, speed and intensity as the main segment; colors are
         left to the effect/palette rather than dealt per LED. The payload is
-        stored for restart recovery like a color deal.
+        stored for restart recovery like a color deal. Returns False when the
+        main's effect does not exist on this host (older WLED build with a
+        different effect list) so the caller can fall back to a color look.
         """
         led_count = int(((target_info or {}).get("leds") or {}).get("count") or 1)
+        # Resolve the effect for THIS host. Effect indices differ between
+        # WLED versions (16.x has ~220 effects, 0.15 ~118, in different
+        # order), so a raw index copy from the main is garbage on a host
+        # running a different version. Match by effect name instead.
+        fx_id = int(effect["fx"])
+        if main_fx_names:
+            main_name = (
+                main_fx_names[fx_id] if 0 <= fx_id < len(main_fx_names) else None
+            )
+            if main_name is None:
+                return False
+            try:
+                target_fx_names = [
+                    str(n)
+                    for n in await _get_json(session, f"{base}/json/effects")
+                    if isinstance(n, str)
+                ]
+            except Exception:
+                target_fx_names = []
+            if target_fx_names:
+                if main_name not in target_fx_names:
+                    return False
+                fx_id = target_fx_names.index(main_name)
         # Resolve the palette for THIS host. Built-in ids are stable, but the
         # custom palette base differs by WLED version (16.0.1 uses 200 − slot,
         # 0.15 uses 255 − slot), so a raw id copy from the main clamps to the
@@ -1748,7 +1797,7 @@ class HolidayLightScheduler:
             "id": 0,
             "start": 0,
             "stop": led_count,
-            "fx": effect["fx"],
+            "fx": fx_id,
             "pal": palette_id,
             "sx": effect["sx"],
             "ix": effect["ix"],
@@ -1777,8 +1826,9 @@ class HolidayLightScheduler:
         self._unreachable_per_led_hosts.discard(host)
         _LOGGER.info(
             "Mirrored main effect fx=%s (pal=%s) to %s (%d LEDs)",
-            effect["fx"], palette_id, host, led_count,
+            fx_id, palette_id, host, led_count,
         )
+        return True
 
     async def _post_led_colors(
         self,

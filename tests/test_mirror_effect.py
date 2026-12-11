@@ -100,6 +100,7 @@ class PerLedRoutingTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_effect(session, base, target_info, effect, sync, state, **kw):
             calls["effect"] = effect
+            return True
 
         async def fail_colors(*a, **k):
             raise AssertionError("color deal should not run for animated main")
@@ -594,3 +595,96 @@ class TargetCustomPaletteTests(unittest.IsolatedAsyncioTestCase):
         # No ★ Peppermint on the target: a built-in palette is chosen, never
         # the out-of-range raw id (which WLED would clamp to the default).
         self.assertTrue(0 <= seg["pal"] < 71, seg["pal"])
+
+
+class EffectNameResolutionTests(unittest.IsolatedAsyncioTestCase):
+    """The mirrored fx matches by name; unavailable effects fall back."""
+
+    def _scheduler(self):
+        s = _make_scheduler()
+        s._per_led_host_uptime = {}
+        s._unreachable_per_led_hosts = set()
+        s._last_per_led_prepare = {}
+        s._last_per_led_payload = {}
+
+        async def fake_persist():
+            pass
+
+        s._persist_state = fake_persist
+        return s
+
+    class _Resp:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+    class _Session:
+        def __init__(self):
+            self.posted = None
+
+        def post(self, url, **kw):
+            self.posted = (url, kw.get("json"))
+            return EffectNameResolutionTests._Resp()
+
+    MAIN_EFFECTS = ["Solid", "Blink", "Breathe", "Wipe", "Dynamic Smooth"]
+    TARGET_EFFECTS = ["Solid", "Breathe", "Dynamic Smooth", "Wipe"]
+
+    async def _run(self, main_fx, target_effects=None, main_effects=None):
+        s = self._scheduler()
+        session = self._Session()
+
+        async def fake_get_json(sess, url, **kw):
+            if url.endswith("/json/effects"):
+                return (
+                    self.TARGET_EFFECTS if target_effects is None
+                    else target_effects
+                )
+            if url.endswith("/json/palettes"):
+                return ["Default"] * 71
+            raise AssertionError(url)
+
+        with unittest.mock.patch.object(scheduler, "_get_json", fake_get_json):
+            applied = await s._mirror_main_effect(
+                session, "http://t",
+                {"leds": {"count": 5}},
+                {"fx": main_fx, "pal": 0, "sx": 88, "ix": 134},
+                False, None,
+                main_fx_names=main_effects or self.MAIN_EFFECTS,
+            )
+        return applied, session.posted
+
+    async def test_resolves_fx_by_name(self):
+        # Main index 4 = "Dynamic Smooth" → target index 2.
+        applied, posted = await self._run(4)
+        self.assertTrue(applied)
+        self.assertEqual(posted[1]["seg"][0]["fx"], 2)
+
+    async def test_unavailable_effect_returns_false(self):
+        # "Wipe" (main index 3) exists on the target too, but an effect only
+        # in 16.x (main index 99) does not: the host cannot follow it.
+        applied, posted = await self._run(99)
+        self.assertFalse(applied)
+        self.assertIsNone(posted)  # nothing posted
+
+    async def test_per_led_falls_back_to_deal_when_effect_missing(self):
+        s = self._scheduler()
+        deals = {}
+
+        async def fake_colors(session, base, target_info, colors, sync, state):
+            deals["colors"] = colors
+
+        async def fail_effect(*a, **k):
+            return False
+
+        s._mirror_main_effect = fail_effect
+        s._post_led_colors = fake_colors
+        await s._mirror_per_led(
+            None, "http://1.2.3.4", {"leds": {"count": 5}}, {}, {},
+            main_state={"mainseg": 0, "seg": [{"fx": 34, "pal": 9}]},
+        )
+        self.assertEqual(len(deals["colors"]), 5)
