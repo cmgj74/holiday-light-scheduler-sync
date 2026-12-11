@@ -2018,7 +2018,7 @@ def _season_palette_candidates(
 
 # Every palette stop must sit within this distance of a pool color for the
 # palette to qualify as "colors from the pool" (≈35% RGB distance).
-PALETTE_POOL_FIT_DISTANCE = 90.0
+PALETTE_POOL_FIT_DISTANCE = 130.0
 
 
 def palette_fits_pool(
