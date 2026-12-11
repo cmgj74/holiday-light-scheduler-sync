@@ -146,6 +146,52 @@ def _register_service(hass: HomeAssistant) -> None:
         schema=vol.Schema({vol.Optional("entry_id"): str}),
     )
 
+    async def update_options(call: ServiceCall) -> dict:
+        """Merge option changes into the config entry via HA's own API.
+
+        Only keys the integration knows are accepted; unknown keys are
+        rejected so a typo can't write junk into the stored options. The
+        entry's update listeners fire, so the scheduler restarts with the
+        new options immediately — no HA restart needed.
+        """
+        from .const import DEFAULT_OPTIONS
+
+        entry_id = call.data.get("entry_id")
+        if entry_id:
+            runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+            runtimes = [runtime] if runtime else []
+        else:
+            runtimes = list(hass.data.get(DOMAIN, {}).values())
+        changes = dict(call.data.get("options") or {})
+        unknown = [k for k in changes if k not in DEFAULT_OPTIONS]
+        if unknown:
+            _LOGGER.warning("update_options: unknown keys ignored: %s", unknown)
+            for key in unknown:
+                changes.pop(key)
+        updated: list[str] = []
+        for runtime in runtimes:
+            entry = runtime["coordinator"].config_entry
+            new_options = {**entry.options, **changes}
+            hass.config_entries.async_update_entry(entry, options=new_options)
+            updated.append(entry.entry_id)
+        _LOGGER.info(
+            "update_options: updated %s with keys %s", updated, sorted(changes)
+        )
+        return {"updated": updated, "keys": sorted(changes)}
+
+    hass.services.async_register(
+        DOMAIN,
+        "update_options",
+        update_options,
+        schema=vol.Schema(
+            {
+                vol.Optional("entry_id"): str,
+                vol.Required("options"): dict,
+            }
+        ),
+        supports_response=True,
+    )
+
     async def stop_schedule(call: ServiceCall) -> None:
         entry_id = call.data.get("entry_id")
         if entry_id:

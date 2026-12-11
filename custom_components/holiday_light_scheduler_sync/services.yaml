@@ -42,3 +42,20 @@ stop_schedule_and_turn_off:
       example: 01M8MVFX613H9JAZPNX1K3TWR1
       selector:
         text:
+update_options:
+  name: Update options
+  description: Merge option changes into the config entry (restart-free). Unknown keys are ignored.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Optional config entry ID. Applies to all entries when omitted.
+      required: false
+      example: 01M8MVFX613H9JAZPNX1K3TWR1
+      selector:
+        text:
+    options:
+      name: Options
+      description: Option keys and their new values, e.g. {"favorite_effects": ["Colorloop"]}.
+      required: true
+      selector:
+        object:
