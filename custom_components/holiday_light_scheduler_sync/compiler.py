@@ -2338,7 +2338,10 @@ def plan_wled_effect_no_segments(
         }]
     payload = {
         "on": True,
-        "bri": int(options.get("brightness", 255)),
+        # Keep the main's current brightness: the user sets it on the device
+        # or in HA, and applies must not force it back to 100%. (There is no
+        # brightness option; the other planners preserve the snapshot's bri.)
+        "bri": int((snapshot.get("state") or {}).get("bri") or 255),
         "seg": seg_updates,
     }
     summary = f"wled effect: {effect_name}"

@@ -645,6 +645,19 @@ class WledEffectNoSegmentsTests(unittest.TestCase):
         for c in col:
             self.assertEqual(len(c), 3)
 
+    def test_preserves_main_brightness(self):
+        # Applies must not force the main to 100%: the snapshot's bri wins.
+        result = w.plan_wled_effect_no_segments(
+            {},
+            {"info": {"id": "christmas"}, "state": {"bri": 134, "seg": []}},
+            self.EFFECTS,
+            options={},
+        )
+        self.assertEqual(result["payload"]["bri"], 134)
+        # No snapshot bri: safe default.
+        result = self._plan()
+        self.assertEqual(result["payload"]["bri"], 255)
+
     def test_season_sets_holiday_palette_and_pool_colors(self):
         result = w.plan_wled_effect_no_segments(
             {},
