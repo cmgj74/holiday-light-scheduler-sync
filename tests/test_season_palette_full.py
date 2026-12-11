@@ -250,11 +250,17 @@ class SeasonPaletteBagTests(unittest.TestCase):
 
     def test_no_repeat_until_pool_used_up(self):
         sch = self._make_scheduler()
-        seen = []
-        for _ in range(4):
+        # The pool-fit + festive hard filter decides how many candidates
+        # survive rotation; the bag must exhaust all of them before repeating.
+        first = self._apply_once(sch)
+        scored = first.get("scored_candidates") or []
+        self.assertTrue(scored, "no palettes survived the rotation filter")
+        seen = [first["palette_label"]]
+        for _ in range(len(scored) - 1):
             seen.append(self._apply_once(sch)["palette_label"])
         # Every scored candidate is used exactly once before any repeat.
         self.assertEqual(len(set(seen)), len(seen))
+        self.assertEqual(len(seen), len(scored))
         for label in seen:
             self.assertIn(label, {"C9", "C9 New", "Candy", "Sakura"})
 
