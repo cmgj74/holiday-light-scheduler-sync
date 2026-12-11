@@ -2016,6 +2016,33 @@ def _season_palette_candidates(
     return filtered
 
 
+# Every palette stop must sit within this distance of a pool color for the
+# palette to qualify as "colors from the pool" (≈35% RGB distance).
+PALETTE_POOL_FIT_DISTANCE = 90.0
+
+
+def palette_fits_pool(
+    stops: list[list[int]],
+    pool: list[list[int]],
+    max_distance: float = PALETTE_POOL_FIT_DISTANCE,
+) -> bool:
+    """True when every palette stop is close to some pool color.
+
+    Encodes "the colors shown come from the configured pool", so palette
+    rotations never pick a palette with colors outside it. An empty pool
+    fits everything.
+    """
+    if not pool:
+        return True
+    if not stops:
+        return False
+    return all(
+        min(color_distance(stop, pool_color) for pool_color in pool)
+        <= max_distance
+        for stop in stops
+    )
+
+
 def plan_season_palette(
     settings: dict | None,
     snapshot: dict,
@@ -2090,6 +2117,7 @@ def plan_season_palette(
     # Score every candidate palette for this holiday.
     candidate_names = _season_palette_candidates(holiday_id, custom_palette_ids)
     scored: list[dict] = []
+    unfit: list[dict] = []
     for name in candidate_names:
         score = season_palette_score(name, pool_rgbs, holiday_id, options)
         if score > -999999:
@@ -2098,13 +2126,24 @@ def plan_season_palette(
             # Pad with white if fewer than 3 distinct colors.
             while len(pool_colors) < 3:
                 pool_colors.append([255, 255, 255])
-            scored.append({
+            entry = {
                 "name": name,
                 "label": name,
                 "score": score,
                 "pool_colors": pool_colors,
-            })
+            }
+            # Only palettes whose every stop is near a pool color keep the
+            # look inside the configured palette; others are held as
+            # fallback when nothing fits.
+            if palette_fits_pool(
+                palette_stops_or_none(name) or [], pool_rgbs
+            ):
+                scored.append(entry)
+            else:
+                unfit.append(entry)
     scored.sort(key=lambda c: c["score"], reverse=True)
+    if not scored and unfit:
+        scored = sorted(unfit, key=lambda c: c["score"], reverse=True)
 
     # Default to the top-scored palette (scheduler may override via shuffle bag).
     chosen = scored[0] if scored else None
@@ -2281,6 +2320,24 @@ def plan_wled_effect_no_segments(
             for score, name in scored
             if score > -999999
         ]
+        # Keep only palettes whose every stop is near a pool color; unfit
+        # ones are held as fallback when nothing fits.
+        unfit_candidates = [
+            c
+            for c in scored_candidates
+            if not palette_fits_pool(
+                palette_stops_or_none(c["name"]) or [], pool_rgbs
+            )
+        ]
+        scored_candidates = [
+            c
+            for c in scored_candidates
+            if palette_fits_pool(
+                palette_stops_or_none(c["name"]) or [], pool_rgbs
+            )
+        ]
+        if not scored_candidates and unfit_candidates:
+            scored_candidates = unfit_candidates
         if scored_candidates:
             palette_name = scored_candidates[0]["name"]
             if palette_name in (custom_palette_ids or {}):
