@@ -210,6 +210,10 @@ class HolidayLightScheduler:
         self._per_led_poll_unsub: CALLBACK_TYPE | None = None
         self._per_led_host_uptime: dict[str, float | None] = {}
         self._morning_unsub: CALLBACK_TYPE | None = None
+        # Sunrise end-timer for the morning window, separate from the
+        # interval timer so an in-flight interval never displaces it: the
+        # window MUST close at sunrise even if an apply throws.
+        self._morning_end_unsub: CALLBACK_TYPE | None = None
         # Mix mode shuffle bag: rotated sub-modes, persisted across applies so
         # the mix doesn't repeat a sub-mode until all have been used. The key
         # records which mode set the bag was built from, so changing the
@@ -565,10 +569,11 @@ class HolidayLightScheduler:
         await self._async_turn_off_everything()
 
     def _cancel_morning_timer(self) -> None:
-        unsub = getattr(self, "_morning_unsub", None)
-        if unsub:
-            unsub()
-            self._morning_unsub = None
+        for attr in ("_morning_unsub", "_morning_end_unsub"):
+            unsub = getattr(self, attr, None)
+            if unsub:
+                unsub()
+                setattr(self, attr, None)
 
     def _schedule_morning(self) -> None:
         """Schedule the morning window: start at sunrise - offset, end at sunrise."""
@@ -590,7 +595,16 @@ class HolidayLightScheduler:
         offset = int(options.get(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 30) or 30)
         start = sunrise - timedelta(minutes=offset)
         start_local = dt_util.as_local(start)
+        sunrise_local = dt_util.as_local(sunrise)
         if start_local <= now:
+            if now < sunrise_local:
+                # Restarted mid-window: join the running window now instead
+                # of skipping to tomorrow (switches may still be on).
+                _LOGGER.debug("Morning window already open; joining now")
+                self._morning_unsub = async_call_later(
+                    self.hass, 5, self._morning_arrived
+                )
+                return
             tomorrow = (now + timedelta(days=1)).date()
             sunrise = get_astral_event_date(self.hass, "sunrise", tomorrow)
             if sunrise is None:
@@ -609,37 +623,46 @@ class HolidayLightScheduler:
 
     async def _morning_arrived(self, _now: datetime) -> None:
         """Morning window start: turn switches on, apply look, schedule intervals until sunrise."""
-        await self._set_switches(True)
-        await self._apply(morning_window=True)
-        self._schedule_morning_interval()
+        try:
+            await self._set_switches(True)
+            await self._apply(morning_window=True)
+        finally:
+            # Always keep the chain alive: an apply failure must not leave
+            # the window without its sunrise end timer.
+            self._schedule_morning_interval()
 
     def _schedule_morning_interval(self) -> None:
-        """Schedule the next interval look during the morning window (until sunrise)."""
+        """Schedule the next interval look during the morning window (until sunrise).
+
+        Always (re)schedules the sunrise end timer first, so the window
+        closes — everything off — even if no further interval ever fires.
+        """
         self._cancel_morning_timer()
         if not self._enabled:
             return
         options = self._options()
-        if not options.get(CONF_MORNING_ENABLED):
-            return
         now = dt_util.now()
         today = now.date()
         sunrise = get_astral_event_date(self.hass, "sunrise", today)
-        if sunrise is None:
-            return
-        sunrise_local = dt_util.as_local(sunrise)
-        if now >= sunrise_local:
+        if (
+            not options.get(CONF_MORNING_ENABLED)
+            or sunrise is None
+            or now >= dt_util.as_local(sunrise)
+        ):
+            # Window can't or shouldn't continue: close it now.
             self._end_morning_window()
             return
+        sunrise_local = dt_util.as_local(sunrise)
+        # Hard deadline: the window always ends at sunrise.
+        seconds = max(1, int((sunrise_local - now).total_seconds()))
+        self._morning_end_unsub = async_call_later(
+            self.hass, seconds, self._end_morning_window
+        )
         low = max(1, int(options[CONF_MIN_MINUTES]))
         high = max(low, int(options[CONF_MAX_MINUTES]))
         delay = random.randint(low, high)
-        delay_dt = timedelta(minutes=delay)
-        if now + delay_dt >= sunrise_local:
-            # Not enough time for another interval; wait until sunrise
-            seconds = max(1, int((sunrise_local - now).total_seconds()))
-            self._morning_unsub = async_call_later(
-                self.hass, seconds, self._end_morning_window
-            )
+        if now + timedelta(minutes=delay) >= sunrise_local:
+            # Not enough time for another interval; the end timer closes it.
             return
         _LOGGER.debug("Next morning look in %s minutes", delay)
         self._morning_unsub = async_call_later(
@@ -647,14 +670,21 @@ class HolidayLightScheduler:
         )
 
     async def _morning_interval_arrived(self, _now: datetime) -> None:
-        await self._apply(morning_window=True)
-        self._schedule_morning_interval()
+        try:
+            await self._apply(morning_window=True)
+        finally:
+            self._schedule_morning_interval()
 
     def _end_morning_window(self, _now: datetime | None = None) -> None:
-        """End morning window: turn switches off, cancel timers, reschedule tomorrow."""
+        """End morning window: turn everything off, cancel timers, reschedule tomorrow.
+
+        Uses the full end-of-show turn-off (WLED hosts, Hue/Govee/Twinkly
+        picks, then the switch entities) — the switch entities alone leave
+        WLED and bridge lights running past sunrise.
+        """
         task = getattr(self.hass, "async_create_task", None)
         if task:
-            task(self._set_switches(False))
+            task(self._async_turn_off_everything())
         self._cancel_morning_timer()
         self._schedule_morning()  # reschedule for tomorrow
 

@@ -1354,7 +1354,13 @@ class MorningWindowApplyTests(unittest.TestCase):
         self.sched.entry = types.SimpleNamespace(options={})
         self.sched._enabled = True
         self.sched.last_result = None
-        self.sched._apply_lock = asyncio.Lock()
+        try:
+            self.sched._apply_lock = asyncio.Lock()
+        except RuntimeError:
+            # An earlier test's asyncio.run() cleared the current event loop;
+            # provide a fresh one so Lock() can bind.
+            asyncio.set_event_loop(asyncio.new_event_loop())
+            self.sched._apply_lock = asyncio.Lock()
         self.sched._last_apply_time = None
         self.switch_on = False
 
@@ -1399,6 +1405,65 @@ class MorningWindowApplyTests(unittest.TestCase):
             result = await self.sched._apply(morning_window=True)
         self.assertNotEqual(result, {"skipped": "cutoff"})
         self.assertTrue(self.switch_on)
+
+    def test_end_morning_window_turns_off_everything(self):
+        # Ending the morning window must run the full end-of-show turn-off
+        # (WLED hosts + bridge lights + switches), not just the switches.
+        turned_off = []
+        cancelled = []
+        rescheduled = []
+
+        async def fake_turn_off():
+            turned_off.append("everything")
+
+        self.sched._async_turn_off_everything = fake_turn_off
+        self.sched._morning_unsub = lambda: cancelled.append("timer")
+        self.sched._schedule_morning = lambda: rescheduled.append("morning")
+
+        tasks = []
+
+        class FakeHass:
+            def async_create_task(self, coro):
+                tasks.append(coro)
+
+        self.sched.hass = FakeHass()
+        self.sched._end_morning_window()
+        for coro in tasks:
+            asyncio.run(coro)
+        self.assertEqual(turned_off, ["everything"])
+        self.assertEqual(cancelled, ["timer"])
+        self.assertEqual(rescheduled, ["morning"])
+
+    def test_morning_interval_always_schedules_sunrise_end(self):
+        # Even when no further interval fits before sunrise, the window must
+        # schedule the sunrise end timer — otherwise the lights never turn off.
+        ended = []
+        self.sched._enabled = True
+        self.sched._end_morning_window = lambda *a: ended.append("end")
+
+        scheduled = []
+
+        def fake_call_later(hass, delay, callback):
+            scheduled.append((delay, callback))
+            return lambda: None
+
+        fake_now = datetime(2026, 12, 6, 6, 58)  # 2 min before sunrise 7:00
+        fake_dt = types.SimpleNamespace(now=lambda: fake_now, as_local=lambda d: d)
+        self.sched._options = lambda: {
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+            scheduler.CONF_MORNING_ENABLED: True,
+        }
+        with unittest.mock.patch.object(scheduler, "dt_util", fake_dt), \
+                unittest.mock.patch.object(scheduler, "async_call_later", fake_call_later), \
+                unittest.mock.patch.object(
+                    scheduler, "get_astral_event_date",
+                    lambda hass, event, date: datetime(2026, 12, 6, 7, 0),
+                ):
+            self.sched._schedule_morning_interval()
+        # No interval timer; exactly one end timer at sunrise.
+        self.assertEqual([c for _, c in scheduled], [self.sched._end_morning_window])
+        self.assertEqual(scheduled[0][0], 120)
 
 
 class CutoffParseTests(unittest.TestCase):

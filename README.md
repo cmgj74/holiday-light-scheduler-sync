@@ -23,7 +23,10 @@ The controller serves data only. No Python is downloaded from or executed on the
 With **Scheduler enabled** (on by default), the integration applies a look at
 sunset, then picks a new look every **5–10 minutes** by default until the
 cutoff (23:00 by default). A separate **morning schedule** can apply a look in
-a window before sunrise (default: 30 minutes before). At the cutoff, the
+a window before sunrise (default: 30 minutes before). The morning window
+always closes at sunrise with the full end-of-show turn-off (WLED hosts,
+bridge lights, then the switch entities) — even after a restart mid-window or
+a failed apply. At the cutoff, the
 end-of-show routine turns the lights off and reschedules for the next sunset.
 
 **Apply look now** and **Apply look (dry run)** are available as button
