@@ -214,6 +214,9 @@ class HolidayLightScheduler:
         # interval timer so an in-flight interval never displaces it: the
         # window MUST close at sunrise even if an apply throws.
         self._morning_end_unsub: CALLBACK_TYPE | None = None
+        # Persisted "a show window is open" flag: the startup safety net
+        # turns everything off if HA crashed or a chain died mid-window.
+        self._show_active: bool = False
         # Mix mode shuffle bag: rotated sub-modes, persisted across applies so
         # the mix doesn't repeat a sub-mode until all have been used. The key
         # records which mode set the bag was built from, so changing the
@@ -332,6 +335,12 @@ class HolidayLightScheduler:
         effect_last = data.get("effect_last_used")
         if isinstance(effect_last, str):
             self._effect_last_used = effect_last
+        self._show_active = bool(data.get("show_active"))
+        # Startup safety net: a show window was open when HA last stopped
+        # (crash, killed chain) and we're now outside every window — the
+        # lights were left on with nothing scheduled to turn them off.
+        if self._show_active:
+            self.hass.async_create_task(self._async_enforce_show_state())
 
     def _cancel_look_timer(self) -> None:
         """Cancel the pending look timer. Every reschedule goes through here,
@@ -442,6 +451,8 @@ class HolidayLightScheduler:
         )
 
     async def _sunset_arrived(self, _now: datetime) -> None:
+        self._show_active = True
+        self.hass.async_create_task(self._persist_state())
         await self._apply()
         self._schedule_next()
 
@@ -458,7 +469,9 @@ class HolidayLightScheduler:
         if self._past_cutoff() and end_of_show:
             # End of show: turn off WLED / Hue / Twinkly / Govee lights, then
             # the switch entities, before rescheduling sunset.
-            self.hass.async_create_task(self._async_turn_off_everything())
+            self._show_active = False
+            self.hass.async_create_task(self._async_turn_off_everything_safe())
+            self.hass.async_create_task(self._persist_state())
             self._schedule_sunset()
             return
         if self._past_cutoff():
@@ -489,6 +502,36 @@ class HolidayLightScheduler:
                 )
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to %s switch %s: %s", service, entity_id, err)
+
+    async def _async_enforce_show_state(self) -> None:
+        """Startup safety net for a show left active outside all windows.
+
+        A crashed HA or a dead timer chain can leave the lights on with
+        nothing scheduled to turn them off. Called after the persisted state
+        is restored: when the show-active flag is set and no window is open,
+        turn everything off and clear the flag.
+        """
+        if not self._show_active:
+            return
+        if self._in_show_window() or self._morning_window_active():
+            # A window is legitimately open; its own end will turn off.
+            return
+        _LOGGER.warning(
+            "Show was left active outside all windows; turning everything off"
+        )
+        self._show_active = False
+        await self._persist_state()
+        try:
+            await self._async_turn_off_everything()
+        except Exception:  # noqa: BLE001 - never lose the failure silently
+            _LOGGER.exception("Startup turn-off after stale show failed")
+
+    async def _async_turn_off_everything_safe(self) -> None:
+        """Turn everything off, logging (not raising) on failure."""
+        try:
+            await self._async_turn_off_everything()
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("End-of-show turn-off failed")
 
     async def _async_turn_off_everything(self) -> None:
         """Turn off every light/switch the integration controls.
@@ -623,6 +666,8 @@ class HolidayLightScheduler:
 
     async def _morning_arrived(self, _now: datetime) -> None:
         """Morning window start: turn switches on, apply look, schedule intervals until sunrise."""
+        self._show_active = True
+        self.hass.async_create_task(self._persist_state())
         try:
             await self._set_switches(True)
             await self._apply(morning_window=True)
@@ -685,7 +730,12 @@ class HolidayLightScheduler:
         Cancels the timers first so no interval can fire during the turn-off.
         """
         self._cancel_morning_timer()
-        await self._async_turn_off_everything()
+        self._show_active = False
+        try:
+            await self._async_turn_off_everything()
+        except Exception:  # noqa: BLE001 - log, don't lose the turn-off
+            _LOGGER.exception("Morning window turn-off failed")
+        self.hass.async_create_task(self._persist_state())
         self._schedule_morning()  # reschedule for tomorrow
 
     def _morning_window_active(self) -> bool:
@@ -1543,6 +1593,7 @@ class HolidayLightScheduler:
                 "effect_last_used": self._effect_last_used,
                 "per_led_payload": dict(self._last_per_led_payload),
                 "per_led_prepare": dict(self._last_per_led_prepare),
+                "show_active": self._show_active,
             }
         )
 

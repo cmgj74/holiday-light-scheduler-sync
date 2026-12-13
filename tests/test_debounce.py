@@ -1423,7 +1423,17 @@ class MorningWindowApplyTests(unittest.TestCase):
         self.sched._morning_unsub = lambda: cancelled.append("timer")
         self.sched._morning_end_unsub = None
         self.sched._schedule_morning = lambda: rescheduled.append("morning")
+
+        tasks = []
+
+        class FakeHass:
+            def async_create_task(self, coro):
+                tasks.append(coro)
+
+        self.sched.hass = FakeHass()
         asyncio.run(self.sched._end_morning_window())
+        for coro in tasks:
+            asyncio.run(coro)
         self.assertEqual(turned_off, ["everything"])
         self.assertEqual(cancelled, ["timer"])
         self.assertEqual(rescheduled, ["morning"])
@@ -1431,10 +1441,6 @@ class MorningWindowApplyTests(unittest.TestCase):
     def test_morning_interval_always_schedules_sunrise_end(self):
         # Even when no further interval fits before sunrise, the window must
         # schedule the sunrise end timer — otherwise the lights never turn off.
-        ended = []
-        self.sched._enabled = True
-        self.sched._end_morning_window = lambda *a: ended.append("end")
-
         scheduled = []
 
         def fake_call_later(hass, delay, callback):
@@ -1458,6 +1464,65 @@ class MorningWindowApplyTests(unittest.TestCase):
         # No interval timer; exactly one end timer at sunrise.
         self.assertEqual([c for _, c in scheduled], [self.sched._end_morning_window])
         self.assertEqual(scheduled[0][0], 120)
+        # The registered target must be a coroutine function: a sync target
+        # runs in a worker thread where hass.async_create_task raises.
+        self.assertTrue(asyncio.iscoroutinefunction(scheduled[0][1]))
+
+    def test_all_timer_targets_are_coroutine_functions(self):
+        # A sync def passed to async_call_later runs in a worker thread; HA
+        # 2026.12 raises on hass.async_create_task from a thread, which
+        # silently killed the morning turn-off. Every timer target must be
+        # an async def so it runs on the event loop.
+        for target in (
+            self.sched._sunset_arrived,
+            self.sched._interval_arrived,
+            self.sched._morning_arrived,
+            self.sched._morning_interval_arrived,
+            self.sched._end_morning_window,
+            self.sched._poll_mirror_reachability,
+        ):
+            self.assertTrue(
+                asyncio.iscoroutinefunction(target),
+                f"{getattr(target, '__name__', target)} is not async",
+            )
+
+    def test_startup_safety_net_turns_off_stale_show(self):
+        # A persisted show-active flag with no window open means HA died
+        # mid-window: turn everything off and clear the flag.
+        turned_off = []
+        persisted = []
+
+        async def fake_turn_off():
+            turned_off.append(True)
+
+        async def fake_persist():
+            persisted.append(True)
+
+        self.sched._async_turn_off_everything = fake_turn_off
+        self.sched._persist_state = fake_persist
+        self.sched._show_active = True
+        self.sched._in_show_window = lambda: False
+        self.sched._morning_window_active = lambda: False
+        asyncio.run(self.sched._async_enforce_show_state())
+        self.assertEqual(turned_off, [True])
+        self.assertEqual(persisted, [True])
+        self.assertFalse(self.sched._show_active)
+
+    def test_startup_safety_net_noop_inside_window(self):
+        # Inside a legitimately open window the end will come on its own.
+        turned_off = []
+
+        async def fake_turn_off():
+            turned_off.append(True)
+
+        self.sched._async_turn_off_everything = fake_turn_off
+        self.sched._persist_state = fake_turn_off
+        self.sched._show_active = True
+        self.sched._in_show_window = lambda: True
+        self.sched._morning_window_active = lambda: False
+        asyncio.run(self.sched._async_enforce_show_state())
+        self.assertEqual(turned_off, [])
+        self.assertTrue(self.sched._show_active)
 
 
 class CutoffParseTests(unittest.TestCase):
