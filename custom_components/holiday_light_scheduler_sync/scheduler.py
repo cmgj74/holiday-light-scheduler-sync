@@ -649,8 +649,8 @@ class HolidayLightScheduler:
             or sunrise is None
             or now >= dt_util.as_local(sunrise)
         ):
-            # Window can't or shouldn't continue: close it now.
-            self._end_morning_window()
+            # Window can't or shouldn't continue: close it now (on the loop).
+            self.hass.async_create_task(self._end_morning_window())
             return
         sunrise_local = dt_util.as_local(sunrise)
         # Hard deadline: the window always ends at sunrise.
@@ -675,17 +675,17 @@ class HolidayLightScheduler:
         finally:
             self._schedule_morning_interval()
 
-    def _end_morning_window(self, _now: datetime | None = None) -> None:
-        """End morning window: turn everything off, cancel timers, reschedule tomorrow.
+    async def _end_morning_window(self, _now: datetime | None = None) -> None:
+        """End morning window: turn everything off, reschedule tomorrow.
 
-        Uses the full end-of-show turn-off (WLED hosts, Hue/Govee/Twinkly
-        picks, then the switch entities) — the switch entities alone leave
-        WLED and bridge lights running past sunrise.
+        Must run on the event loop — it is registered as the sunrise timer
+        callback (async callbacks run on the loop; sync ones run in a worker
+        thread, where ``hass.async_create_task`` raises in HA 2026.12 and the
+        turn-off coroutine was never awaited, leaving the lights on).
+        Cancels the timers first so no interval can fire during the turn-off.
         """
-        task = getattr(self.hass, "async_create_task", None)
-        if task:
-            task(self._async_turn_off_everything())
         self._cancel_morning_timer()
+        await self._async_turn_off_everything()
         self._schedule_morning()  # reschedule for tomorrow
 
     def _morning_window_active(self) -> bool:

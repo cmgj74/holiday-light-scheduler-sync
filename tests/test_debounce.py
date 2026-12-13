@@ -1408,7 +1408,10 @@ class MorningWindowApplyTests(unittest.TestCase):
 
     def test_end_morning_window_turns_off_everything(self):
         # Ending the morning window must run the full end-of-show turn-off
-        # (WLED hosts + bridge lights + switches), not just the switches.
+        # (WLED hosts + bridge lights + switches) on the event loop — it is
+        # an async callback now, because a sync callback ran in a worker
+        # thread where hass.async_create_task raised and the turn-off
+        # coroutine was never awaited (lights stayed on past sunrise).
         turned_off = []
         cancelled = []
         rescheduled = []
@@ -1418,18 +1421,9 @@ class MorningWindowApplyTests(unittest.TestCase):
 
         self.sched._async_turn_off_everything = fake_turn_off
         self.sched._morning_unsub = lambda: cancelled.append("timer")
+        self.sched._morning_end_unsub = None
         self.sched._schedule_morning = lambda: rescheduled.append("morning")
-
-        tasks = []
-
-        class FakeHass:
-            def async_create_task(self, coro):
-                tasks.append(coro)
-
-        self.sched.hass = FakeHass()
-        self.sched._end_morning_window()
-        for coro in tasks:
-            asyncio.run(coro)
+        asyncio.run(self.sched._end_morning_window())
         self.assertEqual(turned_off, ["everything"])
         self.assertEqual(cancelled, ["timer"])
         self.assertEqual(rescheduled, ["morning"])
