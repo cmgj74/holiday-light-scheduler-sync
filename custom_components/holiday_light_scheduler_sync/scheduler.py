@@ -264,6 +264,13 @@ class HolidayLightScheduler:
         if self._per_led_poll_unsub:
             self._per_led_poll_unsub()
             self._per_led_poll_unsub = None
+        if getattr(self, "_show_active", False):
+            # Stopping cancels every window end; the flag must not survive
+            # (a later restart outside all windows would turn lights off).
+            self._show_active = False
+            task = getattr(self.hass, "async_create_task", None)
+            if task:
+                task(self._persist_state())
 
     def async_set_enabled(self, enabled: bool) -> None:
         """Start or stop the schedule and remember it across restarts.
@@ -632,7 +639,7 @@ class HolidayLightScheduler:
         if sunrise is None:
             _LOGGER.warning("No sunrise available; retrying morning in one hour")
             self._morning_unsub = async_call_later(
-                self.hass, 3600, self._morning_arrived
+                self.hass, 3600, self._morning_schedule_retry
             )
             return
         offset = int(options.get(CONF_MORNING_MINUTES_BEFORE_SUNRISE, 30) or 30)
@@ -653,7 +660,7 @@ class HolidayLightScheduler:
             if sunrise is None:
                 _LOGGER.warning("No sunrise for tomorrow; retrying morning in one hour")
                 self._morning_unsub = async_call_later(
-                    self.hass, 3600, self._morning_arrived
+                    self.hass, 3600, self._morning_schedule_retry
                 )
                 return
             start = sunrise - timedelta(minutes=offset)
@@ -663,6 +670,14 @@ class HolidayLightScheduler:
         self._morning_unsub = async_track_point_in_utc_time(
             self.hass, self._morning_arrived, start
         )
+
+    async def _morning_schedule_retry(self, _now: datetime) -> None:
+        """Retry scheduling the morning window (astral data was missing).
+
+        Must NOT open the window: starting it without a known sunrise would
+        be closed again immediately, cycling the lights on/off every hour.
+        """
+        self._schedule_morning()
 
     async def _morning_arrived(self, _now: datetime) -> None:
         """Morning window start: turn switches on, apply look, schedule intervals until sunrise."""
