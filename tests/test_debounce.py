@@ -1524,6 +1524,63 @@ class MorningWindowApplyTests(unittest.TestCase):
         self.assertEqual(turned_off, [])
         self.assertTrue(self.sched._show_active)
 
+    def test_startup_safety_net_keeps_flag_on_failure(self):
+        # A failed startup turn-off must keep the flag set so the next
+        # startup retries instead of forgetting the lights are on.
+        async def failing_turn_off():
+            raise RuntimeError("wled down")
+
+        self.sched._async_turn_off_everything = failing_turn_off
+        self.sched._persist_state = failing_turn_off
+        self.sched._show_active = True
+        self.sched._in_show_window = lambda: False
+        self.sched._morning_window_active = lambda: False
+        asyncio.run(self.sched._async_enforce_show_state())
+        self.assertTrue(self.sched._show_active)
+
+    def test_chain_health_rearms_dead_evening_chain(self):
+        # Show window open, flag set, no look timer pending (dead chain):
+        # the periodic check must re-arm the schedule so the cutoff end fires.
+        self.sched._enabled = True
+        self.sched._show_active = True
+        self.sched._in_show_window = lambda: True
+        self.sched._morning_window_active = lambda: False
+        self.sched._unsub = None
+        scheduled = []
+        self.sched._schedule_next = lambda: scheduled.append("next")
+        asyncio.run(self.sched._async_check_chain_health())
+        self.assertEqual(scheduled, ["next"])
+
+    def test_chain_health_skips_while_apply_in_flight(self):
+        # During an apply the lock is held and timers are legitimately
+        # absent; re-arming then would race the apply's own reschedule.
+        self.sched._enabled = True
+        self.sched._show_active = True
+        self.sched._in_show_window = lambda: True
+        self.sched._morning_window_active = lambda: False
+        self.sched._unsub = None
+        self.sched._apply_lock = asyncio.Lock()
+        self.sched._schedule_next = lambda: (_ for _ in ()).throw(
+            AssertionError("must not re-arm during an apply")
+        )
+        asyncio.run(self._locked_check())
+
+    async def _locked_check(self):
+        async with self.sched._apply_lock:
+            await self.sched._async_check_chain_health()
+
+    def test_chain_health_rearms_dead_morning_chain(self):
+        self.sched._enabled = True
+        self.sched._show_active = True
+        self.sched._in_show_window = lambda: False
+        self.sched._morning_window_active = lambda: True
+        self.sched._morning_unsub = None
+        self.sched._morning_end_unsub = None
+        scheduled = []
+        self.sched._schedule_morning_interval = lambda: scheduled.append("mi")
+        asyncio.run(self.sched._async_check_chain_health())
+        self.assertEqual(scheduled, ["mi"])
+
 
 class CutoffParseTests(unittest.TestCase):
     """_parse_cutoff_time must accept "HH:MM", "HH:MM:SS", time objects,

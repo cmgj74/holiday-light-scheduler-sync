@@ -246,7 +246,15 @@ class HolidayLightScheduler:
 
     def async_start(self) -> None:
         self._enabled = True
-        self._schedule_sunset()
+        if getattr(self, "_show_active", False) and self._in_show_window():
+            # Restarted mid-evening-show: _schedule_sunset would skip to
+            # tomorrow and leave no interval chain and no cutoff turn-off.
+            # Resume the chain (the next interval look applies normally;
+            # nothing is painted right now) so the cutoff end still fires.
+            _LOGGER.debug("Evening show was active at startup; resuming chain")
+            self._schedule_next()
+        else:
+            self._schedule_sunset()
         self._schedule_mirror_reachability_poll()
         if self._options().get(CONF_MORNING_ENABLED):
             self._schedule_morning()
@@ -510,6 +518,32 @@ class HolidayLightScheduler:
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to %s switch %s: %s", service, entity_id, err)
 
+    async def _async_check_chain_health(self) -> None:
+        """Periodic safety net: a window is open but no timer is pending.
+
+        A dead timer chain (an exception escaping a callback, a lost timer)
+        would leave the lights on with nothing scheduled to advance or end
+        the window. Every reschedule cancels its existing timer first, so
+        re-arming here is safe; the apply lock guards against re-arming
+        while an apply is in flight (its finally re-arms anyway).
+        """
+        if not self._enabled or not getattr(self, "_show_active", False):
+            return
+        if self._apply_lock.locked():
+            return
+        if self._in_show_window():
+            if self._unsub is None:
+                _LOGGER.warning(
+                    "Evening show open with no look timer; re-arming schedule"
+                )
+                self._schedule_next()
+        elif self._morning_window_active():
+            if self._morning_unsub is None and self._morning_end_unsub is None:
+                _LOGGER.warning(
+                    "Morning window open with no timers; re-arming chain"
+                )
+                self._schedule_morning_interval()
+
     async def _async_enforce_show_state(self) -> None:
         """Startup safety net for a show left active outside all windows.
 
@@ -526,12 +560,13 @@ class HolidayLightScheduler:
         _LOGGER.warning(
             "Show was left active outside all windows; turning everything off"
         )
-        self._show_active = False
-        await self._persist_state()
         try:
             await self._async_turn_off_everything()
         except Exception:  # noqa: BLE001 - never lose the failure silently
             _LOGGER.exception("Startup turn-off after stale show failed")
+        else:
+            self._show_active = False
+            await self._persist_state()
 
     async def _async_turn_off_everything_safe(self) -> None:
         """Turn everything off, logging (not raising) on failure."""
@@ -745,11 +780,12 @@ class HolidayLightScheduler:
         Cancels the timers first so no interval can fire during the turn-off.
         """
         self._cancel_morning_timer()
-        self._show_active = False
         try:
             await self._async_turn_off_everything()
-        except Exception:  # noqa: BLE001 - log, don't lose the turn-off
+        except Exception:  # noqa: BLE001 - keep the flag so startup retries
             _LOGGER.exception("Morning window turn-off failed")
+        else:
+            self._show_active = False
         self.hass.async_create_task(self._persist_state())
         self._schedule_morning()  # reschedule for tomorrow
 
@@ -2261,6 +2297,7 @@ class HolidayLightScheduler:
         Reschedules itself."""
         if not self._enabled:
             return
+        await self._async_check_chain_health()
         options = self._options()
         hosts = normalise_hosts(
             list(options.get(CONF_MIRROR_HOSTS, []))
