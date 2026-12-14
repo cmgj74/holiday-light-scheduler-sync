@@ -1,3 +1,70 @@
+## 0.5.39
+- Fix: **a restart during the evening show now resumes the interval chain** — previously `_schedule_sunset` skipped to tomorrow, leaving the show running with no interval looks and no cutoff turn-off. When the persisted show-active flag is set and the evening window is open at startup, the chain resumes (no look is painted at startup).
+- Add: **periodic chain-health check** — the 60-second reachability poll also re-arms a dead timer chain mid-window (evening or morning), so a lost timer without a restart no longer strands the lights on.
+- Change: failed turn-offs keep the show-active flag set, so the next startup retries instead of forgetting the lights are on.
+
+## 0.5.38
+- Fix: **a missing-sunrise retry no longer opens the morning window** — if astral data was unavailable, the hourly retry started the window, which was then closed immediately (an on/off cycle every hour). It now only reschedules.
+- Fix: stopping the schedule clears the persisted show-active flag, so a later restart outside all windows can't turn lights off unexpectedly.
+
+## 0.5.37
+- Add: **persisted show-active safety net** — a flag records when the evening show or morning window is open; if HA died mid-window, the next startup turns everything off. Turn-off failures are logged instead of silently lost.
+- Tests: every timer callback must be an `async def`, so a worker-thread timer can never silently kill a turn-off again.
+
+## 0.5.36
+- Fix: **the morning window's end ran its turn-off from a worker thread.** `async_call_later` executes sync callbacks in a thread, and Home Assistant 2026.12 blocks `hass.async_create_task` there — the turn-off coroutine was created but never awaited, leaving the lights on past sunrise. The sunrise end is now an async timer callback running on the event loop.
+
+## 0.5.35
+- Fix: **the morning schedule never turned the lights off.** The window end only turned off the switch entities — WLED and the Hue/Govee/Twinkly picks kept running. It now performs the full end-of-show turn-off, and a dedicated sunrise end-timer (independent of the interval chain, try/finally around applies) closes the window even after a failed apply or a restart mid-window (which now joins the running window instead of skipping to tomorrow).
+
+## 0.5.34
+- Change: **Hue "Holiday colors" deals from the running look's palette** — the look event now carries the chosen palette's gradient stops, and the deal prefers them over the static pool, so bulb colors match what the strip is displaying (fallback to the static pool when the palette has no known stops).
+
+## 0.5.33
+- Fix: services.yaml YAML parse error (unquoted JSON example in the `update_options` description) that logged a parse warning on every HA start.
+
+## 0.5.32
+- Fix: NameError in the `update_options` service (missing list initialization).
+
+## 0.5.31
+- Fix: `update_options` accepts any option key the config entry already stores (e.g. `favorite_effects`), not just keys with defaults.
+
+## 0.5.30
+- Add: **`holiday_light_scheduler_sync.update_options` service** — change integration options (favorites, Hue entities, mirror hosts, …) via a service call, applied immediately without restarting HA. Unknown option keys are rejected.
+
+## 0.5.29
+- Change: **mirrored effects carry the main's base colors** — secondary hosts receive the main's `col` and effect parameters (`c1`/`c2`/`c3`) along with the effect, so effects that draw from segment colors instead of the palette render identically on every host.
+
+## 0.5.28
+- Change: **favorite WLED effects rotate with shuffle-bag rules** — every favorite effect runs once before any repeats, and a fresh bag never starts with the previously used effect.
+
+## 0.5.27
+- Change: **Christmas palette rotation requires at least 2 distinct festive colors** (red/green/white) in addition to the pool-fit rule, so single-festive-color palettes like Candy, C9 and Sakura are never picked.
+
+## 0.5.26
+- Change: **palette rotation sticks to your color pool** — both look modes only pick palettes whose color stops all sit within a fit distance of the configured pool. If no candidate fits, the best-scored palette is used as before (rotation never empties out).
+
+## 0.5.25
+- Fix: **built-in holiday palettes (C9, C9 New, Candy, Sakura, Jul) applied palette id 0 — WLED's Default rainbow** — instead of their real ids. Built-in names now resolve against the main controller's palette list, and the mirror matches built-in palettes by name across WLED versions (16.x has 72 palettes, 0.15 has 71, ordered differently).
+
+## 0.5.24
+- Fix: **mirrored effects match by name, not by raw index.** WLED 16.x and 0.15 have different effect lists, so copying the main's raw fx index sent garbage to a secondary on a different version. Unavailable effects fall back to the color paths (copy: sampled look, per-LED: shuffle-bag deal).
+
+## 0.5.23
+- Housekeeping: the manifest version now tracks the release version (it had been left at 0.5.18 through v0.5.19–v0.5.22).
+
+## 0.5.22
+- Fix: **favorite-effect applies no longer force the main controller to 100% brightness** — the planner read a nonexistent "brightness" option that defaulted to 255; the main's current brightness is preserved across applies.
+
+## 0.5.21
+- Fix: **palette ids resolve per secondary host.** WLED 16.0.1 assigns custom palettes at id 200 − slot; WLED 0.15 uses 255 − slot. The mirror looks the palette up by name in the target's own custom palette files and falls back to the nearest built-in palette of the same color family — never an out-of-range id.
+
+## 0.5.20
+- Fix: **palette auto-sync could permanently skip a secondary.** Tracking is now per host: each secondary is skipped only when it already has the current palette set, so hosts added later or previously offline are caught up.
+
+## 0.5.19
+- Change: **palettes rotate on every apply in favorite-effect mode** — the planner always picked the top-scored palette, so every look landed on ★ Peppermint. The same rotation shuffle bag as season_palette mode is now shared, and dry runs peek without consuming the rotation.
+
 ## 0.5.18
 - Fix: **the Hue and Twinkly light multi-selects keep their saved selection** — both rendered unchecked (they were built without their stored default), and saving the options would silently wipe the selection. They now pre-check the configured lights. Your saved Hue selection was never lost in storage — only the dialog display was wrong.
 

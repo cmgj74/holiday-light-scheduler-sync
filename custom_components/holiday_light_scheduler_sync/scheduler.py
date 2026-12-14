@@ -217,6 +217,8 @@ class HolidayLightScheduler:
         # Persisted "a show window is open" flag: the startup safety net
         # turns everything off if HA crashed or a chain died mid-window.
         self._show_active: bool = False
+        # Warn once per stale chain condition; repeats go to debug.
+        self._chain_health_warned: bool = False
         # Mix mode shuffle bag: rotated sub-modes, persisted across applies so
         # the mix doesn't repeat a sub-mode until all have been used. The key
         # records which mode set the bag was built from, so changing the
@@ -246,6 +248,7 @@ class HolidayLightScheduler:
 
     def async_start(self) -> None:
         self._enabled = True
+        self._chain_health_warned = False
         if getattr(self, "_show_active", False) and self._in_show_window():
             # Restarted mid-evening-show: _schedule_sunset would skip to
             # tomorrow and leave no interval chain and no cutoff turn-off.
@@ -466,6 +469,7 @@ class HolidayLightScheduler:
         )
 
     async def _sunset_arrived(self, _now: datetime) -> None:
+        self._chain_health_warned = False
         self._show_active = True
         self.hass.async_create_task(self._persist_state())
         await self._apply()
@@ -533,15 +537,27 @@ class HolidayLightScheduler:
             return
         if self._in_show_window():
             if self._unsub is None:
-                _LOGGER.warning(
-                    "Evening show open with no look timer; re-arming schedule"
-                )
+                if getattr(self, "_chain_health_warned", False):
+                    _LOGGER.debug(
+                        "Evening show still open with no look timer; re-arming again"
+                    )
+                else:
+                    _LOGGER.warning(
+                        "Evening show open with no look timer; re-arming schedule"
+                    )
+                    self._chain_health_warned = True
                 self._schedule_next()
         elif self._morning_window_active():
             if self._morning_unsub is None and self._morning_end_unsub is None:
-                _LOGGER.warning(
-                    "Morning window open with no timers; re-arming chain"
-                )
+                if getattr(self, "_chain_health_warned", False):
+                    _LOGGER.debug(
+                        "Morning window still open with no timers; re-arming again"
+                    )
+                else:
+                    _LOGGER.warning(
+                        "Morning window open with no timers; re-arming chain"
+                    )
+                    self._chain_health_warned = True
                 self._schedule_morning_interval()
 
     async def _async_enforce_show_state(self) -> None:
@@ -716,6 +732,7 @@ class HolidayLightScheduler:
 
     async def _morning_arrived(self, _now: datetime) -> None:
         """Morning window start: turn switches on, apply look, schedule intervals until sunrise."""
+        self._chain_health_warned = False
         self._show_active = True
         self.hass.async_create_task(self._persist_state())
         try:

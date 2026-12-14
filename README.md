@@ -5,7 +5,7 @@ Twinkly holiday lights.
 
 ## Status
 
-Current release: **v0.5.34**. Marketplace/HACS-ready, documented and covered by a test suite.
+Current release: **v0.5.40**. Marketplace/HACS-ready, documented and covered by a test suite.
 
 ## What it does
 
@@ -28,6 +28,12 @@ always closes at sunrise with the full end-of-show turn-off (WLED hosts,
 bridge lights, then the switch entities) — even after a restart mid-window or
 a failed apply. At the cutoff, the
 end-of-show routine turns the lights off and reschedules for the next sunset.
+
+**Safety nets keep the windows honest.** A persisted show-active flag records
+when a window is open: a restart during the evening show resumes the interval
+chain so the cutoff turn-off still fires, and a restart with the flag set
+outside every window turns the lights off. A 60-second health check re-arms a
+dead timer chain mid-window (warning logged once per stale condition).
 
 **Apply look now** and **Apply look (dry run)** are available as button
 entities at any time, including after cutoff. A manual apply also resumes the
