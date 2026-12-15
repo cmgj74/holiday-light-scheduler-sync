@@ -1148,7 +1148,10 @@ class StopReloadSwitchTests(unittest.TestCase):
             return True
 
         self.sched.hass = types.SimpleNamespace(
-            config_entries=types.SimpleNamespace(async_update_entry=update_entry)
+            config_entries=types.SimpleNamespace(async_update_entry=update_entry),
+            # State registry stub: no entity known, so the turn-off
+            # verification pass reports nothing still on.
+            states=types.SimpleNamespace(get=lambda eid: None),
         )
 
         def async_create_task(coro):
@@ -1204,23 +1207,30 @@ class StopReloadSwitchTests(unittest.TestCase):
                 return False
 
         class FakeSession:
+            def __init__(self):
+                self.off_sent = False
+
             def post(self, url, json=None, timeout=None):
                 posted.append((url, json))
+                self.off_sent = True
                 return FakeResp()
 
             def get(self, url, timeout=None):
-                # State fetch for per-segment off: one segment lit.
+                # State fetches: lit until the off POST lands, then off —
+                # so the verification pass sees a successful turn-off and
+                # does not retry.
+                seg_on = not self.off_sent
+
                 async def json_content(content_type=None):
-                    return {"on": True, "seg": [
-                        {"id": 0, "on": True}, {"id": 1, "on": False},
-                    ]}
+                    return {"on": seg_on, "seg": [{"id": 0, "on": seg_on}]}
 
                 resp = FakeResp()
                 resp.json = json_content
                 return resp
 
+        fake_session = FakeSession()
         with unittest.mock.patch(
-            "scheduler.async_get_clientsession", return_value=FakeSession()
+            "scheduler.async_get_clientsession", return_value=fake_session
         ):
             asyncio.run(self.sched.async_stop_and_turn_off())
 
@@ -1228,7 +1238,8 @@ class StopReloadSwitchTests(unittest.TestCase):
         self.assertEqual(self.switch_calls, [False])
         # The main host from settings is turned off: master off + bri 0 +
         # every currently-lit segment switched off explicitly (WLED can
-        # leave individually-on segments lit behind a master off).
+        # leave individually-on segments lit behind a master off). The
+        # verification read-back saw it off, so no retry was posted.
         self.assertEqual(
             posted,
             [(
@@ -1284,6 +1295,19 @@ class StopReloadSwitchTests(unittest.TestCase):
                 if "192.168.1.217" in url:
                     raise OSError("connection refused")
                 return FakeResp()
+
+            def get(self, url, timeout=None):
+                # Verification read-back: reachable hosts report off so no
+                # retry fires; .217's GET also fails (unreachable).
+                if "192.168.1.217" in url:
+                    raise OSError("connection refused")
+
+                async def json_content(content_type=None):
+                    return {"on": False, "seg": [{"id": 0, "on": False}]}
+
+                resp = FakeResp()
+                resp.json = json_content
+                return resp
 
         self.sched._options = lambda: {
             scheduler.CONF_CUTOFF_TIME: "23:59",

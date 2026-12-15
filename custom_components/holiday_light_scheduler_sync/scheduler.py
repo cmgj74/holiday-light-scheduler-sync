@@ -617,8 +617,7 @@ class HolidayLightScheduler:
             ]
         )
 
-        async def _turn_off_wled_host(host_entry: dict[str, Any]) -> None:
-            host = host_entry["host"]
+        async def _off_payload_for(host: str) -> dict[str, Any]:
             # Master "on": false alone is not enough on some WLED builds
             # (seen on 0.15.4/ESP8266): segments that were individually
             # switched on keep their "on": true flag and stay lit while the
@@ -641,16 +640,67 @@ class HolidayLightScheduler:
             payload: dict[str, Any] = {"on": False, "bri": 0}
             if segs:
                 payload["seg"] = segs
+            return payload
+
+        async def _post_off(host: str, payload: dict[str, Any]) -> None:
+            async with session.post(
+                f"http://{host}/json/state",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as response:
+                response.raise_for_status()
+
+        async def _wled_still_on(host: str) -> bool:
+            """True if the host's master power or any segment is still on."""
             try:
-                async with session.post(
+                async with session.get(
                     f"http://{host}/json/state",
-                    json=payload,
-                    timeout=aiohttp.ClientTimeout(total=10),
+                    timeout=aiohttp.ClientTimeout(total=5),
                 ) as response:
                     response.raise_for_status()
-                    _LOGGER.debug("Turned off WLED host %s", host)
+                    state = await response.json(content_type=None)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "Could not read back state of WLED host %s to verify"
+                    " turn-off: %s",
+                    host,
+                    err,
+                )
+                return False
+            return bool((state or {}).get("on")) or any(
+                seg.get("on") for seg in (state or {}).get("seg") or []
+            )
+
+        async def _turn_off_wled_host(host_entry: dict[str, Any]) -> None:
+            host = host_entry["host"]
+            try:
+                await _post_off(host, await _off_payload_for(host))
+                _LOGGER.debug("Turned off WLED host %s", host)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to turn off WLED host %s: %s", host, err)
+                return
+            # Verify: read the state back and, if anything is still lit,
+            # re-send the off payload once before giving up with a warning.
+            if not await _wled_still_on(host):
+                return
+            await asyncio.sleep(1)
+            try:
+                await _post_off(host, await _off_payload_for(host))
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "Retry turn-off failed for WLED host %s: %s", host, err
+                )
+            if await _wled_still_on(host):
+                _LOGGER.warning(
+                    "WLED host %s still reports a lit segment after turn-off"
+                    " and one retry; check the device",
+                    host,
+                )
+            else:
+                _LOGGER.info(
+                    "WLED host %s needed a second turn-off; retry succeeded",
+                    host,
+                )
 
         if hosts:
             await asyncio.gather(*(_turn_off_wled_host(h) for h in hosts))
@@ -676,9 +726,59 @@ class HolidayLightScheduler:
                 )
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to turn off %s: %s", conf_key, err)
+                continue
+            # Verify: a successful service call does not guarantee the
+            # bulbs followed (bridge quirks, unreachable devices). Re-send
+            # once for anything still on, then warn if it stayed on.
+            await asyncio.sleep(2)
+
+            def _still_on(ents: list[str]) -> list[str]:
+                return [
+                    eid
+                    for eid in ents
+                    if self.hass.states.get(eid) is not None
+                    and self.hass.states.get(eid).state == "on"
+                ]
+
+            lit = _still_on(entities)
+            if lit:
+                try:
+                    await self.hass.services.async_call(
+                        "light",
+                        "turn_off",
+                        {"entity_id": lit},
+                        blocking=True,
+                    )
+                    await asyncio.sleep(2)
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning(
+                        "Retry turn-off failed for %s: %s", conf_key, err
+                    )
+                lit = _still_on(entities)
+            if lit:
+                _LOGGER.warning(
+                    "%s entities still on after turn-off and retry: %s",
+                    conf_key,
+                    ", ".join(lit),
+                )
 
         # 3) Switch entities (turned off last, after the bridges).
         await self._set_switches(False)
+        switch_entities = [
+            eid for eid in options.get(CONF_SWITCH_ENTITIES, []) or []
+        ]
+        await asyncio.sleep(1)
+        still_on_switches = [
+            eid
+            for eid in switch_entities
+            if self.hass.states.get(eid) is not None
+            and self.hass.states.get(eid).state == "on"
+        ]
+        if still_on_switches:
+            _LOGGER.warning(
+                "Switch entities still on after turn-off: %s",
+                ", ".join(still_on_switches),
+            )
 
     async def async_stop_and_turn_off(self) -> None:
         """Stop the schedule and turn off all controlled lights and switches.
