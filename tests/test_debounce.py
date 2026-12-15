@@ -1208,6 +1208,17 @@ class StopReloadSwitchTests(unittest.TestCase):
                 posted.append((url, json))
                 return FakeResp()
 
+            def get(self, url, timeout=None):
+                # State fetch for per-segment off: one segment lit.
+                async def json_content(content_type=None):
+                    return {"on": True, "seg": [
+                        {"id": 0, "on": True}, {"id": 1, "on": False},
+                    ]}
+
+                resp = FakeResp()
+                resp.json = json_content
+                return resp
+
         with unittest.mock.patch(
             "scheduler.async_get_clientsession", return_value=FakeSession()
         ):
@@ -1215,11 +1226,15 @@ class StopReloadSwitchTests(unittest.TestCase):
 
         self.assertFalse(self.sched._enabled)
         self.assertEqual(self.switch_calls, [False])
-        # No mirror/per-LED hosts configured, but the main host from
-        # settings IS turned off: http://192.168.1.99/json/state {"on": False}.
+        # The main host from settings is turned off: master off + bri 0 +
+        # every currently-lit segment switched off explicitly (WLED can
+        # leave individually-on segments lit behind a master off).
         self.assertEqual(
             posted,
-            [("http://192.168.1.99/json/state", {"on": False})],
+            [(
+                "http://192.168.1.99/json/state",
+                {"on": False, "bri": 0, "seg": [{"id": 0, "on": False}]},
+            )],
         )
         self.assertEqual(light_calls, [])
 

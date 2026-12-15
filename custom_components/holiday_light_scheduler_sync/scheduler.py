@@ -619,10 +619,32 @@ class HolidayLightScheduler:
 
         async def _turn_off_wled_host(host_entry: dict[str, Any]) -> None:
             host = host_entry["host"]
+            # Master "on": false alone is not enough on some WLED builds
+            # (seen on 0.15.4/ESP8266): segments that were individually
+            # switched on keep their "on": true flag and stay lit while the
+            # master reports off. Fetch the segment list and switch each
+            # segment off explicitly, with a master-only fallback.
+            try:
+                async with session.get(
+                    f"http://{host}/json/state",
+                    timeout=aiohttp.ClientTimeout(total=5),
+                ) as response:
+                    response.raise_for_status()
+                    state = await response.json(content_type=None)
+                segs = [
+                    {"id": seg["id"], "on": False}
+                    for seg in (state or {}).get("seg") or []
+                    if seg.get("on")
+                ]
+            except Exception:  # noqa: BLE001
+                segs = []
+            payload: dict[str, Any] = {"on": False, "bri": 0}
+            if segs:
+                payload["seg"] = segs
             try:
                 async with session.post(
                     f"http://{host}/json/state",
-                    json={"on": False},
+                    json=payload,
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as response:
                     response.raise_for_status()
