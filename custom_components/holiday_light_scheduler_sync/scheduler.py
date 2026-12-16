@@ -637,7 +637,11 @@ class HolidayLightScheduler:
                 ]
             except Exception:  # noqa: BLE001
                 segs = []
-            payload: dict[str, Any] = {"on": False, "bri": 0}
+            payload: dict[str, Any] = {"on": False}
+            # No "bri": 0 here on purpose: master off plus the per-segment
+            # off above is what switches the strip off, and posting bri 0
+            # risks WLED reporting bri 0 afterwards, which apply paths
+            # would read as "unset" or re-post as 0 (dark at next apply).
             if segs:
                 payload["seg"] = segs
             return payload

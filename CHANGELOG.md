@@ -1,3 +1,16 @@
+## 0.5.43
+- Fix: **dark main after turn-off in favorite-effects mode** — `wled_effect_no_segments` only changed each segment's effect/colors and never re-enabled it. Since 0.5.41 the turn-off switches every segment off explicitly, so the first apply after a turn-off left the main WLED dark (master on, all segments off) while Hue bulbs and per-LED hosts lit normally. Applies now switch the segments back on.
+
+## 0.5.42
+- Add: **turn-off verification** — after turning everything off, the result is read back instead of trusting HTTP 200s. WLED hosts are checked via `/json/state` (master power + every segment); anything still lit gets one re-sent off payload, then a warning naming the host. Hue/Twinkly/Govee entities and switches are checked in HA's state registry after the turn-off; anything still on gets one retry, then a warning listing the entities.
+
+## 0.5.41
+- Fix: **secondaries staying lit after turn-off** — WLED 0.15.4 (ESP8266) keeps segments' `on: true` flag when only the master power is switched off, so mirror hosts stayed lit night after night while their API reported off. Turn-off now switches every lit segment off explicitly (master off too), with a master-only fallback if the state fetch fails.
+
+## 0.5.40
+- Change: **chain-health warnings are logged once per stale condition** — the re-arm messages no longer repeat on every 60-second poll while the condition persists (warning state resets on restart and at each window start).
+- Docs: CHANGELOG now documents 0.5.19–0.5.39; README reflects the current safety nets.
+
 ## 0.5.39
 - Fix: **a restart during the evening show now resumes the interval chain** — previously `_schedule_sunset` skipped to tomorrow, leaving the show running with no interval looks and no cutoff turn-off. When the persisted show-active flag is set and the evening window is open at startup, the chain resumes (no look is painted at startup).
 - Add: **periodic chain-health check** — the 60-second reachability poll also re-arms a dead timer chain mid-window (evening or morning), so a lost timer without a restart no longer strands the lights on.

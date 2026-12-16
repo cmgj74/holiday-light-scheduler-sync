@@ -1244,10 +1244,134 @@ class StopReloadSwitchTests(unittest.TestCase):
             posted,
             [(
                 "http://192.168.1.99/json/state",
-                {"on": False, "bri": 0, "seg": [{"id": 0, "on": False}]},
+                {"on": False, "seg": [{"id": 0, "on": False}]},
             )],
         )
         self.assertEqual(light_calls, [])
+
+    def test_turn_off_retries_host_still_lit_after_first_off(self):
+        # A host that reports a lit segment after the first off POST gets
+        # one retry; if it then reads back off, no warning is logged.
+        posted = []
+
+        class FakeResp:
+            status = 200
+
+            def raise_for_status(self):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+        class StubbornSession:
+            """First off leaves the segment lit; second off clears it."""
+
+            def __init__(self):
+                self.offs = 0
+
+            def post(self, url, json=None, timeout=None):
+                posted.append((url, json))
+                self.offs += 1
+                return FakeResp()
+
+            def get(self, url, timeout=None):
+                lit = self.offs < 2
+
+                async def json_content(content_type=None):
+                    return {"on": lit, "seg": [{"id": 0, "on": lit}]}
+
+                resp = FakeResp()
+                resp.json = json_content
+                return resp
+
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_TIME: "23:59",
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+            scheduler.CONF_SWITCH_ENTITIES: ["switch.porch"],
+        }
+        self.sched.coordinator = types.SimpleNamespace(host="192.168.1.99")
+
+        with unittest.mock.patch(
+            "scheduler.async_get_clientsession", return_value=StubbornSession()
+        ), unittest.mock.patch.object(
+            scheduler._LOGGER, "warning"
+        ) as mock_warning, unittest.mock.patch.object(
+            scheduler._LOGGER, "info"
+        ):
+            asyncio.run(self.sched._async_turn_off_everything())
+
+        # Two off POSTs: the first apply and the verification retry.
+        self.assertEqual(len(posted), 2)
+        self.assertEqual(
+            posted[0],
+            (
+                "http://192.168.1.99/json/state",
+                {"on": False, "seg": [{"id": 0, "on": False}]},
+            ),
+        )
+        self.assertEqual(posted[1][0], "http://192.168.1.99/json/state")
+        # Retry succeeded, so no "still lit" warning.
+        self.assertFalse(
+            any("still" in str(c) for c in mock_warning.call_args_list)
+        )
+
+    def test_turn_off_warns_when_host_stays_lit_after_retry(self):
+        # A host that stays lit even after the retry logs a warning that
+        # names the host, so the failure is visible in the log.
+        posted = []
+
+        class FakeResp:
+            status = 200
+
+            def raise_for_status(self):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+        class AlwaysLitSession:
+            def post(self, url, json=None, timeout=None):
+                posted.append((url, json))
+                return FakeResp()
+
+            def get(self, url, timeout=None):
+                async def json_content(content_type=None):
+                    return {"on": False, "seg": [{"id": 0, "on": True}]}
+
+                resp = FakeResp()
+                resp.json = json_content
+                return resp
+
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_TIME: "23:59",
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+            scheduler.CONF_SWITCH_ENTITIES: ["switch.porch"],
+        }
+        self.sched.coordinator = types.SimpleNamespace(host="192.168.1.99")
+
+        with unittest.mock.patch(
+            "scheduler.async_get_clientsession", return_value=AlwaysLitSession()
+        ), unittest.mock.patch.object(
+            scheduler._LOGGER, "warning"
+        ) as mock_warning:
+            asyncio.run(self.sched._async_turn_off_everything())
+
+        self.assertEqual(len(posted), 2)
+        self.assertTrue(
+            any(
+                "192.168.1.99" in str(c) and "still" in str(c)
+                for c in mock_warning.call_args_list
+            ),
+            mock_warning.call_args_list,
+        )
 
     def test_schedule_next_end_of_show_false_does_not_turn_off(self):
         # Manual apply after cutoff (end_of_show=False) reschedules sunset

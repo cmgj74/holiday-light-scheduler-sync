@@ -1334,7 +1334,9 @@ def ensure_saved_layout(settings: dict | None, snapshot: dict, dry_run: bool = F
     current_state = snapshot.get("state") or {}
     post_json("/json/state", {
         "on": bool(current_state.get("on")),
-        "bri": current_state.get("bri", 255),
+        # "or 255" (not get(..., 255)): a falsy bri (0 from an odd turn-off
+        # state) must not be re-posted as bri 0 with on true — dark strip.
+        "bri": current_state.get("bri") or 255,
         "transition": 0,
         "mainseg": 0,
         "seg": saved,
