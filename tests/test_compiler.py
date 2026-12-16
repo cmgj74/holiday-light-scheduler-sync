@@ -626,6 +626,14 @@ class WledEffectNoSegmentsTests(unittest.TestCase):
         self.assertEqual(seg["fx"], self.EFFECTS.index("Twinklefox"))
         self.assertEqual(result["summary"], "wled effect: Twinklefox")
 
+    def test_segments_are_switched_on(self):
+        # The turn-off switches every segment off (WLED keeps individually-on
+        # segments lit behind a master off); an apply must turn them back on
+        # or the strip stays dark after the first turn-off.
+        result = self._plan(options={"favorite_effects": ["Twinklefox"]})
+        self.assertTrue(result["payload"]["seg"][0]["on"])
+        self.assertTrue(result["payload"]["on"])
+
     def test_no_favorites_still_applies_a_real_effect(self):
         result = self._plan(options={})
         seg = result["payload"]["seg"][0]

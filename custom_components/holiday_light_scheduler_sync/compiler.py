@@ -2370,10 +2370,15 @@ def plan_wled_effect_no_segments(
     )
     # WLED JSON/state effect payload: fx is the numeric effect index. Every
     # existing segment gets the same fx so none is left on a stale effect.
+    # "on": True is explicit: the turn-off switches every segment off (some
+    # WLED builds leave individually-on segments lit behind a master off),
+    # so an apply must switch them back on — this planner otherwise only
+    # touches fx/colors and would leave the strip dark after a turn-off.
     segments = snapshot.get("state", {}).get("seg") or []
     seg_updates: list[dict] = [
         {
             "id": seg.get("id", index),
+            "on": True,
             "fx": fx_index,
             "sx": speed,
             "ix": intensity,
@@ -2393,6 +2398,7 @@ def plan_wled_effect_no_segments(
     if not seg_updates:
         seg_updates = [{
             "id": 0,
+            "on": True,
             "fx": fx_index,
             "sx": speed,
             "ix": intensity,
