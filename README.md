@@ -5,7 +5,7 @@ Twinkly holiday lights.
 
 ## Status
 
-Current release: **v0.5.40**. Marketplace/HACS-ready, documented and covered by a test suite.
+Current release: **v0.5.44**. Marketplace/HACS-ready, documented and covered by a test suite.
 
 ## What it does
 
@@ -34,6 +34,16 @@ when a window is open: a restart during the evening show resumes the interval
 chain so the cutoff turn-off still fires, and a restart with the flag set
 outside every window turns the lights off. A 60-second health check re-arms a
 dead timer chain mid-window (warning logged once per stale condition).
+
+**Turn-off is verified, not assumed.** The end-of-show routine switches the
+master power *and every lit segment* off on each WLED host (some WLED builds
+keep individually-on segments lit behind a master off), then reads each host
+back: anything still lit gets one re-sent off payload, and a host that stays
+on is named in a warning. Hue/Twinkly/Govee picks and the switch entities are
+checked in HA's state registry the same way — one retry, then a warning
+listing whatever stayed on. Applies always switch the segments back on, so a
+turn-off can never leave the next show dark, and brightness is left untouched
+by the off payload (WLED keeps its value while off, so no 100% jumps).
 
 **Apply look now** and **Apply look (dry run)** are available as button
 entities at any time, including after cutoff. A manual apply also resumes the
