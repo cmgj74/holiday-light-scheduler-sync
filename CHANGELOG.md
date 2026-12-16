@@ -1,3 +1,9 @@
+## 0.5.44
+- Change: **turn-off no longer posts `bri: 0`** — master off plus the per-segment off (0.5.41) is what switches the strip off, and a reported bri 0 could be misread by apply paths as unset, or re-posted as 0 (a dark strip). WLED keeps its brightness value while off, so master off + segments off leaves brightness 255 intact and a later `on: true` apply works as before.
+- Fix: the saved-layout restore read brightness with `get("bri", 255)`, which kept a 0 if one was ever reported; it now falls back to 255 on falsy values like every other read.
+- Tests: two tests for the 0.5.42 read-back/retry verification — a host that needs the retry, and a host that stays lit and must be named in the warning.
+- Docs: entries for 0.5.40–0.5.43 added.
+
 ## 0.5.43
 - Fix: **dark main after turn-off in favorite-effects mode** — `wled_effect_no_segments` only changed each segment's effect/colors and never re-enabled it. Since 0.5.41 the turn-off switches every segment off explicitly, so the first apply after a turn-off left the main WLED dark (master on, all segments off) while Hue bulbs and per-LED hosts lit normally. Applies now switch the segments back on.
 
