@@ -585,6 +585,10 @@ class TargetCustomPaletteTests(unittest.IsolatedAsyncioTestCase):
         seg = session.posted[1]["seg"][0]
         # ★ Peppermint found on the target at slot 3 → 255 − 3.
         self.assertEqual(seg["pal"], 252)
+        # The mirror must switch the segment back on: the turn-off leaves
+        # segments off, and a master-only on would leave the strip dark.
+        self.assertTrue(seg["on"])
+        self.assertTrue(session.posted[1]["on"])
 
     async def test_effect_mirror_falls_back_to_nearest_builtin(self):
         s = self._scheduler()

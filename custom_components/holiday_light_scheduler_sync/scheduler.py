@@ -2253,6 +2253,11 @@ class HolidayLightScheduler:
             "id": 0,
             "start": 0,
             "stop": led_count,
+            # Explicit "on": the turn-off switches segments off, so the
+            # mirror must switch this host's segment back on — without it
+            # the master powers on but the strip stays dark after a
+            # turn-off (same class of bug as the planner fix in 0.5.43).
+            "on": True,
             "fx": fx_id,
             "pal": palette_id,
             "sx": effect["sx"],
