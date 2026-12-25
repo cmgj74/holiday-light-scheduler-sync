@@ -5,7 +5,7 @@ Twinkly holiday lights.
 
 ## Status
 
-Current release: **v0.5.44**. Marketplace/HACS-ready, documented and covered by a test suite.
+Current release: **v0.5.46**. Marketplace/HACS-ready, documented and covered by a test suite.
 
 ## What it does
 
@@ -39,8 +39,11 @@ dead timer chain mid-window (warning logged once per stale condition).
 master power *and every lit segment* off on each WLED host (some WLED builds
 keep individually-on segments lit behind a master off), then reads each host
 back: anything still lit gets one re-sent off payload, and a host that stays
-on is named in a warning. Hue/Twinkly/Govee picks and the switch entities are
-checked in HA's state registry the same way — one retry, then a warning
+on is named in a warning. Bridge targets are resolved the same way the apply
+path resolves them — explicit selection, falling back to auto-discovery — so
+lights painted by a look are also switched off at end of show even when they
+were never picked explicitly. Hue/Twinkly/Govee picks and the switch entities
+are checked in HA's state registry — one retry, then a warning
 listing whatever stayed on. Applies always switch the segments back on, so a
 turn-off can never leave the next show dark, and brightness is left untouched
 by the off payload (WLED keeps its value while off, so no 100% jumps).

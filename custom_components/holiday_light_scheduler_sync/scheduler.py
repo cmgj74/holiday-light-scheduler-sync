@@ -595,8 +595,11 @@ class HolidayLightScheduler:
         """Turn off every light/switch the integration controls.
 
         Right before the switch entities are turned off, all defined WLED
-        hosts (mirror + per-LED) and the Hue, Twinkly and Govee picked lights
-        are turned off. Switch entities are turned off last.
+        hosts (mirror + per-LED) and the Hue, Twinkly and Govee lights are
+        turned off. Bridge targets are resolved the same way the apply path
+        resolves them (explicit selection, falling back to auto-discovery),
+        so lights switched on by an apply are also switched off at end of
+        show. Switch entities are turned off last.
         """
         options = self._options()
         session = async_get_clientsession(self.hass)
@@ -709,13 +712,36 @@ class HolidayLightScheduler:
         if hosts:
             await asyncio.gather(*(_turn_off_wled_host(h) for h in hosts))
 
-        # 2) Hue / Twinkly / Govee picked lights.
+        # 2) Hue / Twinkly / Govee lights. Resolve targets through each
+        #    bridge's target_entities() so auto-discovered lights — the ones
+        #    the apply path paints with default options — are switched off
+        #    too, not just explicitly picked ones.
+        def _bridge_resolver(conf_key: str):
+            try:
+                if conf_key == CONF_HUE_ENTITIES:
+                    from .hue_bridge import target_entities
+                elif conf_key == CONF_TWINKLY_ENTITIES:
+                    from .twinkly_bridge import target_entities
+                else:
+                    from .govee_bridge import target_entities
+            except Exception:  # noqa: BLE001 - bridges are optional
+                return None
+            return target_entities
+
         for conf_key in (
             CONF_HUE_ENTITIES,
             CONF_TWINKLY_ENTITIES,
             CONF_GOVEE_ENTITIES,
         ):
-            entities = options.get(conf_key, [])
+            resolver = _bridge_resolver(conf_key)
+            try:
+                entities = (
+                    list(resolver(self.hass, options))
+                    if resolver
+                    else list(options.get(conf_key, []))
+                )
+            except Exception:  # noqa: BLE001 - fall back to the explicit list
+                entities = list(options.get(conf_key, []))
             if not entities:
                 continue
             try:

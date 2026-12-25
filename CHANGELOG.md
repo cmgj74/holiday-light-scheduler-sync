@@ -1,3 +1,11 @@
+## 0.5.46
+- Fix: **end-of-show turn-off now covers auto-discovered Hue/Twinkly/Govee lights** — turn-off only read the explicit entity selections and skipped each bridge when its list was empty, while the apply path falls back to auto-discovery when the explicit selection is empty. Lights painted by every look were left on at cutoff (and at the morning window's sunrise close); they are now resolved through the same `target_entities()` the apply path uses, so anything an apply switched on is also switched off at end of show.
+- Tests: regression test proving that with an empty explicit Hue selection, the turn-off targets the bridge's auto-discovered entities.
+- Docs: README and this changelog updated for 0.5.45, which shipped without doc entries.
+
+## 0.5.45
+- Fix: **effect mirror to secondaries left a dark segment behind a powered-on master** — `_mirror_main_effect` built its segment payload without the `on` flag and posted master-on only, so after 0.5.41's segment-level turn-off the copy hosts kept a dark segment (same class of bug as the planner fix in 0.5.43, on the effect-mirror path). Mirror payloads now switch the segments on explicitly.
+
 ## 0.5.44
 - Change: **turn-off no longer posts `bri: 0`** — master off plus the per-segment off (0.5.41) is what switches the strip off, and a reported bri 0 could be misread by apply paths as unset, or re-posted as 0 (a dark strip). WLED keeps its brightness value while off, so master off + segments off leaves brightness 255 intact and a later `on: true` apply works as before.
 - Fix: the saved-layout restore read brightness with `get("bri", 255)`, which kept a 0 if one was ever reported; it now falls back to 255 on falsy values like every other read.

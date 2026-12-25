@@ -1249,6 +1249,38 @@ class StopReloadSwitchTests(unittest.TestCase):
         )
         self.assertEqual(light_calls, [])
 
+    def test_turn_off_targets_auto_discovered_hue_lights(self):
+        # The apply path paints every auto-discovered Hue light when the
+        # explicit selection is empty — so end-of-show turn-off must target
+        # the same auto-discovered set, not just explicitly picked ones.
+        light_calls = []
+
+        async def fake_light_call(domain, service, data, blocking=True):
+            light_calls.append((domain, service, data))
+
+        self.sched.hass.services = types.SimpleNamespace(
+            async_call=fake_light_call
+        )
+        self.sched.coordinator = types.SimpleNamespace(host="")
+        self.sched._options = lambda: {
+            scheduler.CONF_CUTOFF_TIME: "23:59",
+            scheduler.CONF_MIN_MINUTES: 5,
+            scheduler.CONF_MAX_MINUTES: 10,
+            scheduler.CONF_SWITCH_ENTITIES: ["switch.porch"],
+            scheduler.CONF_HUE_ENTITIES: [],
+        }
+
+        auto_entities = ["light.hue_tree", "light.hue_porch"]
+        with unittest.mock.patch.object(
+            hue, "target_entities", return_value=auto_entities
+        ):
+            asyncio.run(self.sched._async_turn_off_everything())
+
+        self.assertEqual(
+            light_calls,
+            [("light", "turn_off", {"entity_id": auto_entities})],
+        )
+
     def test_turn_off_retries_host_still_lit_after_first_off(self):
         # A host that reports a lit segment after the first off POST gets
         # one retry; if it then reads back off, no warning is logged.
