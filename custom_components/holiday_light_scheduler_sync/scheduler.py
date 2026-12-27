@@ -75,6 +75,10 @@ _LOGGER = logging.getLogger(__name__)
 
 _APPLY_DEBOUNCE_SECONDS = 2.0
 _APPLY_DEBOUNCE_FORCE_SECONDS = 0.5
+# How long to wait after powering a WLED host on before painting it: WLED
+# 16 does not render individual-LED ("i") colors from the same request that
+# powers the strip on, so the power-on gets its own POST and a short settle.
+_POWER_ON_SETTLE_SECONDS = 0.5
 
 # After turning the switch entities on, wait for the endpoints an apply
 # depends on (WLED controllers, light entities) to come back up: freshly
@@ -1654,6 +1658,30 @@ class HolidayLightScheduler:
                 return False
             await asyncio.sleep(_ENDPOINT_POLL_INTERVAL_SECONDS)
 
+    async def _async_ensure_powered(
+        self,
+        session: aiohttp.ClientSession,
+        base: str,
+        state: dict[str, Any] | None,
+    ) -> None:
+        """Power a WLED host on before a look is painted, when needed.
+
+        WLED 16 does not render individual-LED ("i") painting from the same
+        request that powers the strip on from off — the LEDs stay black (the
+        JSON API docs call this out; reproduced on 16.1 after the end-of-show
+        turn-off or a reboot). When the host's state is unknown (``state``
+        None), always post the power-on: WLED ignores it when already on.
+        """
+        if state is not None and state.get("on"):
+            return
+        async with session.post(
+            f"{base}/json/state",
+            json={"on": True, "tt": 0},
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as response:
+            response.raise_for_status()
+        await asyncio.sleep(_POWER_ON_SETTLE_SECONDS)
+
     async def _apply(self, force: bool = False, morning_window: bool = False) -> dict[str, Any]:
         if not force and not self._enabled:
             # A timer that fired after Stop (or one scheduled before it).
@@ -1737,6 +1765,12 @@ class HolidayLightScheduler:
 
             self.last_result = result
             session = async_get_clientsession(self.hass)
+            # Power the main on before anything is posted: the look payloads
+            # carry "on": True themselves, but combining that with an "i"
+            # paint in one request leaves the strip black on WLED 16.
+            await self._async_ensure_powered(
+                session, f"http://{self.coordinator.host}", (data or {}).get("state")
+            )
             # Variegated builds one payload per chunk so each POST body stays
             # under WLED's request limit; every other mode yields a single chunk.
             chunks = result.get("payloads") or [result["payload"]]
@@ -2377,6 +2411,10 @@ class HolidayLightScheduler:
         payload: dict = {"on": True, "tt": 0, "seg": updates}
         if payload_bri is not None:
             payload["bri"] = payload_bri
+        # Host power state is unknown here (target_info has no "on"), so
+        # always power on first: the colors POST combines "on" with "i",
+        # which WLED 16 won't render from an off state.
+        await self._async_ensure_powered(session, base, None)
         async with session.post(
             f"{base}/json/state",
             json=prepare,
@@ -2426,6 +2464,10 @@ class HolidayLightScheduler:
         Returns True only if WLED accepted the repost (HTTP 2xx)."""
         prepare = getattr(self, "_last_per_led_prepare", {}).get(host)
         try:
+            # A host that just powered up is off; the stored payload paints
+            # "i" colors with "on": True, which WLED 16 won't render in the
+            # same request that powers the strip on. Power on first.
+            await self._async_ensure_powered(session, base, None)
             if prepare:
                 # After a reboot the segment may have a different effect or
                 # range; set those first so the colors aren't blanked.

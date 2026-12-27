@@ -5,7 +5,7 @@ Twinkly holiday lights.
 
 ## Status
 
-Current release: **v0.5.46**. Marketplace/HACS-ready, documented and covered by a test suite.
+Current release: **v0.5.47**. Marketplace/HACS-ready, documented and covered by a test suite.
 
 ## What it does
 
@@ -46,7 +46,11 @@ were never picked explicitly. Hue/Twinkly/Govee picks and the switch entities
 are checked in HA's state registry — one retry, then a warning
 listing whatever stayed on. Applies always switch the segments back on, so a
 turn-off can never leave the next show dark, and brightness is left untouched
-by the off payload (WLED keeps its value while off, so no 100% jumps).
+by the off payload (WLED keeps its value while off, so no 100% jumps). Applies
+also power a host on before painting it: WLED 16 does not render per-LED
+(`"i"`) colors from the same request that turns the strip on, so the power-on
+is sent on its own and settled first (main, per-LED mirrors and recovery
+reposts alike).
 
 **Apply look now** and **Apply look (dry run)** are available as button
 entities at any time, including after cutoff. A manual apply also resumes the

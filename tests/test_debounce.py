@@ -277,6 +277,22 @@ class SchedulerDebounceTests(unittest.TestCase):
         self.sched._last_apply_time = datetime.now()
         self.sched.entry = types.SimpleNamespace(options={})
         self.sched.last_result = None
+        # Fixed clock: _past_cutoff() against the real time fails when the
+        # suite runs between 23:00 and midnight UTC (the default cutoff).
+        self._patches = [
+            unittest.mock.patch.object(
+                scheduler, "dt_util",
+                types.SimpleNamespace(now=lambda: datetime(2026, 12, 6, 12, 0), as_local=lambda d: d)),
+            unittest.mock.patch.object(
+                scheduler, "get_astral_event_date",
+                lambda hass, event, day: datetime.combine(day, datetime.min.time()).replace(hour=23, minute=58)),
+        ]
+        for patch in self._patches:
+            patch.start()
+
+    def tearDown(self):
+        for patch in self._patches:
+            patch.stop()
 
     def test_second_apply_within_2s_is_dropped(self):
         self.assertEqual(self.sched._past_cutoff(), False)
@@ -551,12 +567,15 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         self.assertEqual(stored["tt"], 0)
 
     def test_mirror_per_led_sends_prepare_then_colors(self):
-        # Prepare (Solid + range), then colors alone. Changing fx or range in
-        # the same request as "i" blanks the colors on WLED 16; extra
-        # unfreeze/repeat POSTs caused a visible solid-color flash.
+        # Power-on first (WLED 16 won't render "i" from the request that
+        # powers the strip on), then prepare (Solid + range), then colors
+        # alone. Changing fx or range in the same request as "i" blanks the
+        # colors on WLED 16; extra unfreeze/repeat POSTs caused a visible
+        # solid-color flash.
         asyncio.run(self._run_mirror_per_led(5))
-        self.assertEqual(len(self.sent_payloads), 2)
-        prepare, colors = self.sent_payloads
+        self.assertEqual(len(self.sent_payloads), 3)
+        power_on, prepare, colors = self.sent_payloads
+        self.assertEqual(power_on, {"on": True, "tt": 0})
         self.assertEqual(prepare["seg"], [{"id": 0, "start": 0, "stop": 5, "fx": 0}])
         seg = colors["seg"][0]
         for key in ("fx", "start", "stop", "frz"):
@@ -600,9 +619,48 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
             "seg": [{"id": 0, "fx": 0, "frz": False, "i": [0, "FF0000", "00FF00"], "on": True, "start": 0, "stop": 2}],
         }
         asyncio.run(self.sched._repost_per_led(self._mirror_session(), self.base, self.host, stored_payload))
-        self.assertEqual(len(self.sent_urls), 1)
+        self.assertEqual(len(self.sent_urls), 2)
         self.assertEqual(self.sent_urls[0], f"{self.base}/json/state")
-        self.assertEqual(self.sent_payloads[0], stored_payload)
+        # Power-on first: the stored payload paints "i" colors with "on":
+        # True, which WLED 16 won't render from an off state.
+        self.assertEqual(self.sent_payloads[0], {"on": True, "tt": 0})
+        self.assertEqual(self.sent_payloads[1], stored_payload)
+
+    def test_ensure_powered_skips_when_host_already_on(self):
+        asyncio.run(self.sched._async_ensure_powered(
+            self._mirror_session(), self.base, {"on": True}
+        ))
+        self.assertEqual(self.sent_payloads, [])
+
+    def test_ensure_powered_posts_when_host_off(self):
+        asyncio.run(self.sched._async_ensure_powered(
+            self._mirror_session(), self.base, {"on": False}
+        ))
+        self.assertEqual(self.sent_payloads, [{"on": True, "tt": 0}])
+
+    def test_ensure_powered_posts_when_state_unknown(self):
+        asyncio.run(self.sched._async_ensure_powered(
+            self._mirror_session(), self.base, None
+        ))
+        self.assertEqual(self.sent_payloads, [{"on": True, "tt": 0}])
+
+    def test_recovery_repost_powers_on_before_prepare_and_colors(self):
+        self.sched._last_per_led_prepare[self.host] = {
+            "tt": 0, "seg": [{"id": 0, "start": 0, "stop": 1, "fx": 0}],
+        }
+        stored_payload = {
+            "on": True,
+            "seg": [{"id": 0, "i": [0, "FF0000"], "on": True}],
+        }
+        ok = asyncio.run(self.sched._repost_per_led(
+            self._mirror_session(), self.base, self.host, stored_payload
+        ))
+        self.assertTrue(ok)
+        self.assertEqual(len(self.sent_payloads), 3)
+        power_on, prepare, colors = self.sent_payloads
+        self.assertEqual(power_on, {"on": True, "tt": 0})
+        self.assertEqual(prepare["seg"], [{"id": 0, "start": 0, "stop": 1, "fx": 0}])
+        self.assertEqual(colors["seg"][0]["i"], [0, "FF0000"])
 
     def test_unreachable_host_tracked_when_get_json_fails(self):
         # Host in unreachable set after _get_json failure
@@ -816,10 +874,11 @@ class PerLedReachabilityPollTests(unittest.TestCase):
         self.assertEqual(len(self.sent_payloads), 1)
         self.assertIn(self.host, self.sched._unreachable_per_led_hosts)
         self.assertIsNone(self.sched._per_led_host_uptime.get(self.host))
-        # Next poll: WLED accepts it now, so the host is recovered.
+        # Next poll: WLED accepts it now, so the host is recovered. The
+        # repost is power-on + payload, on top of poll 1's failed power-on.
         self.fail_post = False
         asyncio.run(self._run_poll(info_response=info))
-        self.assertEqual(len(self.sent_payloads), 2)
+        self.assertEqual(len(self.sent_payloads), 3)
         self.assertNotIn(self.host, self.sched._unreachable_per_led_hosts)
         self.assertEqual(self.sched._per_led_host_uptime.get(self.host), 100.0)
 
@@ -871,10 +930,10 @@ class PerLedReachabilityPollTests(unittest.TestCase):
             {scheduler.CONF_STATIC_COLORS_PAL: {"normal": [[255, 0, 0], [0, 255, 0]]}},
             {"season": "normal"}, {"bri": 200},
         ))
-        self.assertEqual(len(self.sent_payloads), 2)  # prepare + colors
+        self.assertEqual(len(self.sent_payloads), 3)  # power-on + prepare + colors
         info = {"uptime": 160.0, "leds": {"count": 3}}
         asyncio.run(self._run_poll(info_response=info))
-        self.assertEqual(len(self.sent_payloads), 2)
+        self.assertEqual(len(self.sent_payloads), 3)
 
 
 

@@ -189,9 +189,11 @@ class MirrorReplicationTests(unittest.TestCase):
 
     def test_multi_segment_main_replicates_per_led(self):
         asyncio.run(self._run_mirror(MAIN_20_SEG))
-        # prepare (whole-strip Solid) then the "i" color payload
-        self.assertEqual(len(self.sent_payloads), 2)
-        prepare, payload = self.sent_payloads
+        # power-on (WLED 16 won't render "i" from the power-on request),
+        # then prepare (whole-strip Solid), then the "i" color payload
+        self.assertEqual(len(self.sent_payloads), 3)
+        power_on, prepare, payload = self.sent_payloads
+        self.assertEqual(power_on, {"on": True, "tt": 0})
         self.assertEqual(prepare["seg"][0]["fx"], 0)
         self.assertEqual(prepare["seg"][0]["stop"], 10)
         i_array = payload["seg"][0]["i"]

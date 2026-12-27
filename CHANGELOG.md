@@ -1,3 +1,7 @@
+## 0.5.47
+- Fix: **dark main on WLED 16 after a turn-off or reboot** — WLED 16 (seen on 16.1) does not render individual-LED (`"i"`) painting from the same request that powers the strip on from off, so the first apply after the end-of-show turn-off or a controller reboot left the main black while the mirrors lit. Applies now power the main on first and let it settle before any look is posted; per-LED mirrors and power-loss recovery reposts do the same for secondary hosts.
+- Tests: power-on ordering tests for the main apply, per-LED mirror and recovery repost; the debounce test runs against a fixed clock instead of failing when the suite runs between 23:00 and midnight UTC.
+
 ## 0.5.46
 - Fix: **end-of-show turn-off now covers auto-discovered Hue/Twinkly/Govee lights** — turn-off only read the explicit entity selections and skipped each bridge when its list was empty, while the apply path falls back to auto-discovery when the explicit selection is empty. Lights painted by every look were left on at cutoff (and at the morning window's sunrise close); they are now resolved through the same `target_entities()` the apply path uses, so anything an apply switched on is also switched off at end of show.
 - Tests: regression test proving that with an empty explicit Hue selection, the turn-off targets the bridge's auto-discovered entities.
