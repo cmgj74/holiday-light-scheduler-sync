@@ -5,7 +5,7 @@ Twinkly holiday lights.
 
 ## Status
 
-Current release: **v0.5.47**. Marketplace/HACS-ready, documented and covered by a test suite.
+Current release: **v0.5.48**. Marketplace/HACS-ready, documented and covered by a test suite.
 
 ## What it does
 

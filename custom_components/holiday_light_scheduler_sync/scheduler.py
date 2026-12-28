@@ -88,6 +88,12 @@ _POWER_ON_SETTLE_SECONDS = 0.5
 _ENDPOINT_WAIT_TIMEOUT_SECONDS = 90.0
 _ENDPOINT_POLL_INTERVAL_SECONDS = 5.0
 _ENDPOINT_HTTP_TIMEOUT_SECONDS = 4.0
+# Bridge-driven lights get only a short endpoint-wait budget: a light that
+# is unavailable at apply time (typically a wall-switched-off Hue bulb) can
+# stay that way indefinitely, and each light already has per-light error
+# handling at paint time. Waiting the full timeout for one dead bulb stalled
+# every apply for 90s with nothing painted.
+_LIGHT_ENDPOINT_WAIT_SECONDS = 10.0
 # A WLED that rebooted seconds ago can accept a state POST with HTTP 200
 # before its LED output is ready (observed: colors accepted but never shown,
 # strip stayed dark). Mirroring to a host this freshly booted waits one poll
@@ -1600,39 +1606,59 @@ class HolidayLightScheduler:
         Runs right after the switch entities are turned on. Polls every
         ``_ENDPOINT_POLL_INTERVAL_SECONDS`` until the main WLED host answers
         /json/info (settled, see ``_host_settled``) and every bridge-driven
-        light entity has a usable state, or until the configured
-        ``endpoint_wait_timeout`` elapsed. Secondary mirror hosts are waited
-        for separately, per host, inside ``_mirror`` so they never delay the
-        main.
+        light entity has a usable state, or until the respective deadline
+        elapsed: the configured ``endpoint_wait_timeout`` for the main host,
+        but only ``_LIGHT_ENDPOINT_WAIT_SECONDS`` for the light entities —
+        a wall-switched-off Hue bulb stays unavailable indefinitely, and
+        each light has per-light error handling at paint time, so one dead
+        bulb must not stall every apply for the full timeout. Secondary
+        mirror hosts are waited for separately, per host, inside ``_mirror``
+        so they never delay the main.
 
         Returns True when the main WLED host is live, so the apply can
         proceed. False means the main never came up and the apply should be
-        skipped. Light entities still down at the deadline only log a warning
-        — the per-light error handling deals with them individually.
+        skipped. Light entities still down at their deadline only log a
+        warning — the per-light error handling deals with them individually.
         """
         session = async_get_clientsession(self.hass)
         main_host, entity_ids = self._apply_endpoints()
         timeout = self._endpoint_wait_timeout()
         deadline = dt_util.now() + timedelta(seconds=timeout)
+        light_deadline = dt_util.now() + timedelta(
+            seconds=_LIGHT_ENDPOINT_WAIT_SECONDS
+        )
         announced = False
         while True:
-            pending = []
-            if not await self._host_settled(session, main_host):
-                pending.append(f"wled:{main_host}")
-            pending += [f"light:{e}" for e in self._unavailable_entities(entity_ids)]
-            if not pending:
+            main_pending = not await self._host_settled(session, main_host)
+            unavailable = self._unavailable_entities(entity_ids)
+            if not main_pending and not unavailable:
                 return True
-            if dt_util.now() >= deadline:
+            now = dt_util.now()
+            if now >= deadline:
+                pending = ([f"wled:{main_host}"] if main_pending else []) + [
+                    f"light:{e}" for e in unavailable
+                ]
                 _LOGGER.warning(
                     "Endpoints still not live after %.0fs; continuing anyway: %s",
                     timeout,
                     ", ".join(pending),
                 )
-                return f"wled:{main_host}" not in pending
+                return not main_pending
+            if not main_pending and unavailable and now >= light_deadline:
+                _LOGGER.warning(
+                    "Light entities still not live after %.0fs; continuing"
+                    " without them: %s",
+                    _LIGHT_ENDPOINT_WAIT_SECONDS,
+                    ", ".join(unavailable),
+                )
+                return True
             if not announced:
+                pending = ([f"wled:{main_host}"] if main_pending else []) + [
+                    f"light:{e}" for e in unavailable
+                ]
                 _LOGGER.info(
                     "Waiting up to %.0fs for endpoints to come live: %s",
-                    timeout,
+                    timeout if main_pending else _LIGHT_ENDPOINT_WAIT_SECONDS,
                     ", ".join(pending),
                 )
                 announced = True

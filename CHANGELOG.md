@@ -1,3 +1,7 @@
+## 0.5.48
+- Change: **one dead light no longer stalls every apply for 90s** — the pre-apply endpoint wait waited the full configured timeout (default 90s) for the main WLED *and* every bridge-driven light before painting anything. A single unavailable light (typically a wall-switched-off Hue bulb, which stays unavailable indefinitely) made every apply — scheduled or Apply-look-now — sit unpainted for 90s, and a second button press during the wait was ignored (apply lock). Bridge lights now get only a 10s budget, then a warning names them and the apply proceeds; the main WLED keeps the full timeout.
+- Tests: dead-light budget tests (stall capped at two polls with a warning; recovery inside the budget warns nothing).
+
 ## 0.5.47
 - Fix: **dark main on WLED 16 after a turn-off or reboot** — WLED 16 (seen on 16.1) does not render individual-LED (`"i"`) painting from the same request that powers the strip on from off, so the first apply after the end-of-show turn-off or a controller reboot left the main black while the mirrors lit. Applies now power the main on first and let it settle before any look is posted; per-LED mirrors and power-loss recovery reposts do the same for secondary hosts.
 - Tests: power-on ordering tests for the main apply, per-LED mirror and recovery repost; the debounce test runs against a fixed clock instead of failing when the suite runs between 23:00 and midnight UTC.

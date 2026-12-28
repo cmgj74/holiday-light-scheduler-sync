@@ -105,12 +105,36 @@ class EndpointWaitTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertGreaterEqual(len(sleeps), 1)
 
-    def test_unavailable_entity_blocks_until_timeout_but_main_wins(self):
-        # A stuck-unavailable light entity logs a warning but does not skip
-        # the apply while the main WLED is live.
+    def test_unavailable_entity_blocks_until_short_light_budget(self):
+        # A stuck-unavailable light entity no longer stalls the apply for the
+        # full timeout: it gets only the short light budget (10s / 5s poll =
+        # 2 sleeps), then a warning logs and the apply proceeds without it.
         sched = self._sched(["192.168.1.230"], {"current": ["light.tree"]})
-        result, _ = self._run_wait(sched)
+        with self.assertLogs(scheduler._LOGGER, level="WARNING") as logs:
+            result, sleeps = self._run_wait(sched)
         self.assertTrue(result)
+        self.assertEqual(sleeps, [5.0, 5.0])
+        self.assertTrue(
+            any(
+                "continuing without them" in line and "light.tree" in line
+                for line in logs.output
+            )
+        )
+
+    def test_dead_light_recovers_within_budget_no_warning(self):
+        # The light comes back during the short budget: apply proceeds with
+        # no "continuing without them" warning.
+        sched = self._sched(["192.168.1.230"], {"current": ["light.tree"]})
+        polls = {"n": 0}
+
+        def unavailable(ids):
+            polls["n"] += 1
+            return ["light.tree"] if polls["n"] <= 1 else []
+
+        sched._unavailable_entities = unavailable
+        result, sleeps = self._run_wait(sched)
+        self.assertTrue(result)
+        self.assertEqual(sleeps, [5.0])
 
     def test_configured_timeout_is_used(self):
         sched = self._sched(["192.168.1.230"], {"current": []})
