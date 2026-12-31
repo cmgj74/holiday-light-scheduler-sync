@@ -231,6 +231,11 @@ sys.modules["holiday_light_scheduler_sync.twinkly_bridge"] = twinkly
 sys.modules["holiday_light_scheduler_sync.scheduler"] = scheduler
 
 
+async def _instant_sleep(_seconds=None, *args, **kwargs):
+    """Stand-in for asyncio.sleep: the scheduler's delays are timing
+    guarantees, not test fixtures — no test needs to wait them out."""
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -504,8 +509,14 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         self.sched._per_led_host_uptime = {}
         self.host = "192.168.1.217"
         self.base = f"http://{self.host}"
+        self.state_on = True
         self.sent_urls = []
         self.sent_payloads = []
+        sleep_patch = unittest.mock.patch.object(
+            scheduler.asyncio, "sleep", _instant_sleep
+        )
+        sleep_patch.start()
+        self.addCleanup(sleep_patch.stop)
 
     class _MockResponse:
         async def __aenter__(self):
@@ -517,9 +528,30 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         def raise_for_status(self):
             pass
 
+    class _StateResponse:
+        """GET /json/state reply, reporting the power state under test."""
+
+        def __init__(self, on):
+            self._on = on
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        async def json(self, content_type=None):
+            return {"on": self._on}
+
     class _MockSession:
         def __init__(self, test_case):
             self._tc = test_case
+
+        def get(self, url, **kw):
+            return PerLedRestartRecoveryTests._StateResponse(self._tc.state_on)
 
         def post(self, url, **kw):
             self._tc.sent_urls.append(url)
@@ -567,21 +599,30 @@ class PerLedRestartRecoveryTests(unittest.TestCase):
         self.assertEqual(stored["tt"], 0)
 
     def test_mirror_per_led_sends_prepare_then_colors(self):
-        # Power-on first (WLED 16 won't render "i" from the request that
-        # powers the strip on), then prepare (Solid + range), then colors
-        # alone. Changing fx or range in the same request as "i" blanks the
-        # colors on WLED 16; extra unfreeze/repeat POSTs caused a visible
-        # solid-color flash.
+        # Host already on (the state GET reports on): no power-on POST.
+        # Prepare (Solid + range), then colors alone. Changing fx or range
+        # in the same request as "i" blanks the colors on WLED 16; extra
+        # unfreeze/repeat POSTs caused a visible solid-color flash.
         asyncio.run(self._run_mirror_per_led(5))
-        self.assertEqual(len(self.sent_payloads), 3)
-        power_on, prepare, colors = self.sent_payloads
-        self.assertEqual(power_on, {"on": True, "tt": 0})
+        self.assertEqual(len(self.sent_payloads), 2)
+        prepare, colors = self.sent_payloads
         self.assertEqual(prepare["seg"], [{"id": 0, "start": 0, "stop": 5, "fx": 0}])
         seg = colors["seg"][0]
         for key in ("fx", "start", "stop", "frz"):
             self.assertNotIn(key, seg)
         self.assertEqual(seg["i"][0], 0)
         self.assertEqual(colors["tt"], 0)
+
+    def test_mirror_per_led_powers_on_first_when_host_off(self):
+        # Host reports off: power-on POST first, then prepare, then colors —
+        # WLED 16 won't render "i" colors from the request that powers on.
+        self.state_on = False
+        asyncio.run(self._run_mirror_per_led(5))
+        self.assertEqual(len(self.sent_payloads), 3)
+        power_on, prepare, colors = self.sent_payloads
+        self.assertEqual(power_on, {"on": True, "tt": 0})
+        self.assertEqual(prepare["seg"], [{"id": 0, "start": 0, "stop": 5, "fx": 0}])
+        self.assertEqual(colors["seg"][0]["i"][0], 0)
 
     def test_mirror_per_led_ensures_festive_mix_for_christmas(self):
         options = {
@@ -696,6 +737,11 @@ class PerLedReachabilityPollTests(unittest.TestCase):
         self._options = {
             scheduler.CONF_PER_LED_HOSTS: [{"host": self.host, "mode": "per_led"}],
         }
+        sleep_patch = unittest.mock.patch.object(
+            scheduler.asyncio, "sleep", _instant_sleep
+        )
+        sleep_patch.start()
+        self.addCleanup(sleep_patch.stop)
 
     class _MockResponse:
         def __init__(self, json_data=None, should_fail=False):

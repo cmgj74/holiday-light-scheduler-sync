@@ -5,7 +5,7 @@ Twinkly holiday lights.
 
 ## Status
 
-Current release: **v0.5.48**. Marketplace/HACS-ready, documented and covered by a test suite.
+Current release: **v0.5.49**. Marketplace/HACS-ready, documented and covered by a test suite.
 
 ## What it does
 
@@ -50,7 +50,8 @@ by the off payload (WLED keeps its value while off, so no 100% jumps). Applies
 also power a host on before painting it: WLED 16 does not render per-LED
 (`"i"`) colors from the same request that turns the strip on, so the power-on
 is sent on its own and settled first (main, per-LED mirrors and recovery
-reposts alike).
+reposts alike). The per-LED mirror checks the host's state first and skips
+the power-on for hosts already lit.
 
 **Apply look now** and **Apply look (dry run)** are available as button
 entities at any time, including after cutoff. A manual apply also resumes the

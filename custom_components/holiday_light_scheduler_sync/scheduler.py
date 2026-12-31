@@ -1708,6 +1708,25 @@ class HolidayLightScheduler:
             response.raise_for_status()
         await asyncio.sleep(_POWER_ON_SETTLE_SECONDS)
 
+    async def _async_host_state(
+        self, session: aiohttp.ClientSession, base: str
+    ) -> dict[str, Any] | None:
+        """Fetch a WLED host's /json/state, or None when it doesn't answer.
+
+        Used to skip the power-on POST for hosts already on. ``None`` means
+        the state is unknown, so the caller powers on unconditionally; any
+        failure here is the paint's error handling to report.
+        """
+        try:
+            async with session.get(
+                f"{base}/json/state",
+                timeout=aiohttp.ClientTimeout(total=_ENDPOINT_HTTP_TIMEOUT_SECONDS),
+            ) as response:
+                response.raise_for_status()
+                return await response.json(content_type=None)
+        except Exception:  # noqa: BLE001
+            return None
+
     async def _apply(self, force: bool = False, morning_window: bool = False) -> dict[str, Any]:
         if not force and not self._enabled:
             # A timer that fired after Stop (or one scheduled before it).
@@ -2437,10 +2456,13 @@ class HolidayLightScheduler:
         payload: dict = {"on": True, "tt": 0, "seg": updates}
         if payload_bri is not None:
             payload["bri"] = payload_bri
-        # Host power state is unknown here (target_info has no "on"), so
-        # always power on first: the colors POST combines "on" with "i",
-        # which WLED 16 won't render from an off state.
-        await self._async_ensure_powered(session, base, None)
+        # The colors POST combines "on" with "i", which WLED 16 won't render
+        # from an off state. Read the host's power state first: a quick GET
+        # beats an unconditional power-on POST plus its 0.5s settle on every
+        # apply, and unknown state (GET failed) still powers on.
+        await self._async_ensure_powered(
+            session, base, await self._async_host_state(session, base)
+        )
         async with session.post(
             f"{base}/json/state",
             json=prepare,

@@ -167,6 +167,9 @@ class MirrorReplicationTests(unittest.TestCase):
         self.sent_urls = []
         self.sent_payloads = []
         self.fail_post = False
+        sleep_patch = patch.object(scheduler.asyncio, "sleep", base._instant_sleep)
+        sleep_patch.start()
+        self.addCleanup(sleep_patch.stop)
         self._orig_get_json = scheduler._get_json
         self._orig_session = scheduler.async_get_clientsession
 

@@ -1,3 +1,7 @@
+## 0.5.49
+- Change: **the per-LED mirror no longer power-on-POSTs hosts that are already on** — the mirror now reads the host's `/json/state` first (a quick GET) and only sends the power-on POST plus its settle pause when the host actually reports off (or doesn't answer). Secondaries that are already lit no longer pay an extra request + 0.5s per host per apply. Recovery reposts keep the unconditional power-on (they run once per power loss).
+- Tests: per-LED mirror tests cover both power states; the mirror/recovery/poll test classes no longer wait out the scheduler's real delays (suite ~19s → ~10s).
+
 ## 0.5.48
 - Change: **one dead light no longer stalls every apply for 90s** — the pre-apply endpoint wait waited the full configured timeout (default 90s) for the main WLED *and* every bridge-driven light before painting anything. A single unavailable light (typically a wall-switched-off Hue bulb, which stays unavailable indefinitely) made every apply — scheduled or Apply-look-now — sit unpainted for 90s, and a second button press during the wait was ignored (apply lock). Bridge lights now get only a 10s budget, then a warning names them and the apply proceeds; the main WLED keeps the full timeout.
 - Tests: dead-light budget tests (stall capped at two polls with a warning; recovery inside the budget warns nothing).
